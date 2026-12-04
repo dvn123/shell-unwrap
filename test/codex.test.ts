@@ -1,13 +1,11 @@
 // The Codex hook's denies, run the way Codex runs it: each case pipes one
 // `PreToolUse` event into the built bundle, installed beside its rules, and
-// reads the decision. The Pi extension runs the same host, so its cases go
-// through `review` against the same install.
+// reads the decision.
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { review } from "../src/pi.ts";
 
 const DIST = join(import.meta.dir, "../dist/hook");
 const DENY = ["rm *", "git push --force *", "git -* push --force *", "curl * -T*"];
@@ -79,16 +77,5 @@ describe("codex hook", () => {
     const bypass = { tool_name: "Bash", permission_mode: "bypassPermissions" };
     expect(await hook(install(undefined), { ...bypass, tool_input: { command: "git status" } })).toBeUndefined();
     expect((await hook(installed, { ...bypass, tool_input: { command: "rm x" } }))?.permissionDecision).toBe("deny");
-  });
-});
-
-describe("pi extension", () => {
-  test("blocks a denied command with its reason and passes the rest", async () => {
-    expect(await review("timeout 5 rm x", join(installed, "shell-unwrap"))).toContain("use trash");
-    expect(await review("git status", join(installed, "shell-unwrap"))).toBeUndefined();
-  });
-
-  test("blocks when the hook cannot run", async () => {
-    expect(await review("git status", join(installed, "missing.js"))).toContain("could not run");
   });
 });

@@ -1,2 +1,3 @@
 node_modules/
-dist/
+# The binary is per machine; the OpenCode and Pi bundles are committed for coding-agent-sync.
+dist/hook/

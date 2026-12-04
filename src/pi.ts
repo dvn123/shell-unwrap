@@ -1,65 +1,53 @@
 /**
- * Pi extension: runs shell-unwrap's Codex hook on every `bash` tool call and
- * blocks the call with the hook's reason when it denies.
- *
- * Pi runs extensions in Node, so the extension starts the `shell-unwrap`
- * binary beside it as the Codex host. It blocks
- * when the hook cannot run, so the guards fail closed. It never asks: Pi's
- * permission system already asks for a command behind a wrapper it does not
- * know, and a second prompt would only repeat it.
+ * Pi extension: shell-unwrap is Pi's whole shell policy. On every `bash` tool
+ * call it asks the binary beside it and lets the command run, blocks it with
+ * the reason, or asks the user. An approval may cover the same command for
+ * the rest of the session. Without a UI an ask blocks, so the rules fail
+ * closed, as they do when the binary cannot run.
  */
 
-import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BINARY_NAME, judge } from "./judge.ts";
 
-const HOOK = join(
-  dirname(fileURLToPath(import.meta.url)),
-  process.platform === "win32" ? "shell-unwrap.exe" : "shell-unwrap",
-);
-const TIMEOUT_MS = 10_000;
-const UNAVAILABLE = "shell-unwrap could not run, so its guards were not checked";
+const BINARY = join(dirname(fileURLToPath(import.meta.url)), BINARY_NAME);
+const ONCE = "Yes";
+const SESSION = "Yes, for this session";
 
 interface ToolCall {
   readonly toolName: string;
   readonly input: { readonly command?: unknown };
 }
 
+interface Context {
+  readonly hasUI: boolean;
+  readonly cwd: string;
+  readonly ui: { select(title: string, options: string[]): Promise<string | undefined> };
+}
+
+type Block = { block: true; reason: string } | undefined;
+
 interface Pi {
-  on(event: "tool_call", handler: (event: ToolCall) => Promise<{ block: true; reason: string } | undefined>): void;
+  on(event: "tool_call", handler: (event: ToolCall, ctx: Context) => Promise<Block>): void;
 }
 
-/** The hook's stdout for one command; rejects when it cannot run. */
-function runHook(command: string, hook = HOOK): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(hook, ["codex"], {
-      stdio: ["pipe", "pipe", "ignore"],
-      timeout: TIMEOUT_MS,
-    });
-    let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolve(output) : reject(new Error(`exit ${code}`))));
-    child.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command } }));
-  });
-}
-
-/** The reason to block the command, or undefined to let it through. */
-export async function review(command: string, hook = HOOK): Promise<string | undefined> {
-  try {
-    const output = (await runHook(command, hook)).trim();
-    if (!output) return undefined;
-    return JSON.parse(output).hookSpecificOutput?.permissionDecisionReason ?? UNAVAILABLE;
-  } catch {
-    return UNAVAILABLE;
-  }
+/** The handler for one session: its approvals last as long as it does. */
+export function gate(binary = BINARY): (event: ToolCall, ctx: Context) => Promise<Block> {
+  const approved = new Set<string>();
+  return async (event, ctx) => {
+    const command = event.input.command;
+    if (event.toolName !== "bash" || typeof command !== "string") return undefined;
+    const verdict = await judge(binary, [command], ctx.cwd);
+    const reason = verdict.reason ?? "shell-unwrap: the command needs approval";
+    if (verdict.decision === "allow" || (verdict.decision === "ask" && approved.has(command))) return undefined;
+    if (verdict.decision === "deny") return { block: true, reason };
+    if (!ctx.hasUI) return { block: true, reason: `${reason}; there is no UI to ask in` };
+    const choice = await ctx.ui.select(`${reason}\n\n  ${command}\n\nRun it?`, [ONCE, SESSION, "No"]);
+    if (choice === SESSION) approved.add(command);
+    return choice === ONCE || choice === SESSION ? undefined : { block: true, reason: "Blocked by the user" };
+  };
 }
 
 export default function shellUnwrap(pi: Pi): void {
-  pi.on("tool_call", async (event) => {
-    const command = event.input.command;
-    if (event.toolName !== "bash" || typeof command !== "string") return undefined;
-    const reason = await review(command);
-    return reason ? { block: true, reason } : undefined;
-  });
+  pi.on("tool_call", gate());
 }

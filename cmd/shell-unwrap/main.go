@@ -1,12 +1,14 @@
 // Command shell-unwrap applies shell permission rules to wrapped commands as
-// a Claude Code, Codex or Cursor hook, and serves the OpenCode plugin and the
-// Pi extension. The host is the first argument rather than read from the
-// payload: a payload that fails to parse cannot name its host, and the hosts
-// fail differently, Claude and Cursor by asking and Codex by denying.
+// an Antigravity, Claude Code or Codex hook, and as the whole command policy
+// of the OpenCode plugin and the Pi extension. The host is the first argument
+// rather than read from the payload: a payload that fails to parse cannot name
+// its host, and the hosts fail differently, Claude by asking, Codex by
+// denying, and Antigravity by blocking the call.
 //
-//	shell-unwrap claude|codex|cursor           a hook: event on stdin, decision on stdout
-//	shell-unwrap opencode review|explain|batch the OpenCode plugin's review, JSON in and out
+//	shell-unwrap antigravity|claude|codex      a hook: event on stdin, decision on stdout
+//	shell-unwrap judge                         {"commands", "cwd"} on stdin, {"decision", "reason"} on stdout
 //	shell-unwrap spellings [COMMAND...]        every spelling the guards read in each argument, or each command in a JSON array on stdin
+//	shell-unwrap wrappers                      the programs the guards see through, as a JSON array
 //	shell-unwrap decide HOST SETTINGS          a host's decision for each {script, cwd} in a JSON array on stdin
 //	shell-unwrap why SETTINGS CWD              each stdin line's decision, its message, and why it is not allowed
 package main
@@ -29,18 +31,19 @@ const (
 )
 
 var hosts = map[string]func() error{
-	"claude":    claude,
-	"codex":     codex,
-	"cursor":    cursor,
-	"opencode":  opencode,
-	"spellings": spellings,
-	"decide":    decide,
-	"why":       why,
+	"antigravity": antigravity,
+	"claude":      claude,
+	"codex":       codex,
+	"judge":       judge,
+	"spellings":   spellings,
+	"wrappers":    func() error { return write(unwrap.Wrappers()) },
+	"decide":      decide,
+	"why":         why,
 }
 
 func main() {
 	if len(os.Args) < 2 || hosts[os.Args[1]] == nil {
-		fmt.Fprintln(os.Stderr, "usage: shell-unwrap claude|codex|cursor|opencode|spellings|decide|why")
+		fmt.Fprintln(os.Stderr, "usage: shell-unwrap antigravity|claude|codex|judge|spellings|wrappers|decide|why")
 		os.Exit(2)
 	}
 	if err := hosts[os.Args[1]](); err != nil {
@@ -164,88 +167,66 @@ func besideRules() (unwrap.Rules, error) {
 	return unwrap.LoadRules(path, path)
 }
 
-type cursorVerdict struct {
-	Permission   string `json:"permission"`
-	UserMessage  string `json:"user_message"`
-	AgentMessage string `json:"agent_message"`
+// verdict is a decision as Antigravity, the OpenCode plugin and the Pi
+// extension read it.
+type antigravityVerdict struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason,omitempty"`
 }
 
-// cursor is the Cursor beforeShellExecution hook. Cursor never reads an allow
-// from it, so it only adds prompts and refusals, and asks when it cannot
-// judge, so its guards fail closed.
-func cursor() error {
-	decision := func() *unwrap.Decision {
-		ask := func(message string) *unwrap.Decision { return &unwrap.Decision{Decision: "ask", Reason: message} }
-		var event struct {
-			Command *string `json:"command"`
-			Cwd     string  `json:"cwd"`
-		}
-		if err := readEvent(&event); err != nil {
-			return ask("shell-unwrap: the hook failed")
-		}
-		if event.Command == nil {
-			return ask("shell-unwrap: the hook received no command")
-		}
+// antigravity is the Antigravity PreToolUse hook, loaded from
+// `~/.gemini/config/hooks.json`, with the rules beside it. A tool other than
+// `run_command` gets `allow`, which defers to Antigravity's own rules. An
+// error blocks the tool call, so its guards fail closed.
+func antigravity() error {
+	var event struct {
+		ToolCall struct {
+			Name string `json:"name"`
+			Args struct {
+				CommandLine *string `json:"CommandLine"`
+				Cwd         string  `json:"Cwd"`
+			} `json:"args"`
+		} `json:"toolCall"`
+		Cwd string `json:"cwd"`
+	}
+	if err := readEvent(&event); err != nil {
+		return err
+	}
+	verdict := antigravityVerdict{Decision: "allow"}
+	if event.ToolCall.Name == "run_command" && event.ToolCall.Args.CommandLine != nil {
 		rules, err := besideRules()
 		if err != nil {
-			return ask("shell-unwrap: the hook failed")
+			return err
 		}
-		return rules.CursorDecision(*event.Command, workingDirectory(event.Cwd))
-	}()
-	if decision == nil {
-		return write(struct{}{})
+		cwd := event.ToolCall.Args.Cwd
+		if cwd == "" {
+			cwd = workingDirectory(event.Cwd)
+		}
+		decision := rules.AntigravityDecision(*event.ToolCall.Args.CommandLine, cwd)
+		verdict = antigravityVerdict{decision.Decision, decision.Reason}
 	}
-	return write(cursorVerdict{decision.Decision, decision.Reason, decision.Reason})
+	return write(verdict)
 }
 
-// opencode serves the OpenCode plugin: `review` takes an Evaluation and
-// answers a Verdict; `explain` takes resources, rules and reasons and answers
-// the reason OpenCode's own deny carries; `batch` reviews many events under
-// one set of rules and answers each one's effect, for tools that replay it.
-func opencode() error {
-	if len(os.Args) < 3 {
-		return fmt.Errorf("usage: shell-unwrap opencode review|explain|batch")
+// judge is the whole command policy of a host with no shell rules of its
+// own: the OpenCode plugin, which hands over the commands it found in a
+// script, and the Pi extension, which hands over the script. It reads the
+// rules beside the binary and answers allow, ask or deny; an error leaves the
+// caller to fail closed.
+func judge() error {
+	var request struct {
+		Commands []string `json:"commands"`
+		Cwd      string   `json:"cwd"`
 	}
-	switch os.Args[2] {
-	case "review":
-		var event unwrap.Evaluation
-		if err := readEvent(&event); err != nil {
-			return err
-		}
-		return write(unwrap.Review(event))
-	case "explain":
-		var input struct {
-			Resources []string              `json:"resources"`
-			Rules     []unwrap.OpenCodeRule `json:"rules"`
-			Reasons   unwrap.Reasons        `json:"reasons"`
-		}
-		if err := readEvent(&input); err != nil {
-			return err
-		}
-		return write(map[string]string{"reason": unwrap.Explain(input.Resources, input.Rules, input.Reasons)})
-	case "batch":
-		var input struct {
-			Rules   []unwrap.OpenCodeRule `json:"rules"`
-			Reasons unwrap.Reasons        `json:"reasons"`
-			Events  []unwrap.Evaluation   `json:"events"`
-		}
-		if err := readEvent(&input); err != nil {
-			return err
-		}
-		effects := make([]string, len(input.Events))
-		for i, event := range input.Events {
-			event.Rules, event.Reasons = input.Rules, input.Reasons
-			if event.Rules == nil {
-				event.Rules = []unwrap.OpenCodeRule{}
-			}
-			effects[i] = event.Effect
-			if verdict := unwrap.Review(event); verdict.Effect != "" {
-				effects[i] = verdict.Effect
-			}
-		}
-		return write(effects)
+	if err := readEvent(&request); err != nil {
+		return err
 	}
-	return fmt.Errorf("unknown opencode operation %q", os.Args[2])
+	rules, err := besideRules()
+	if err != nil {
+		return err
+	}
+	decision := rules.WholeOf(request.Commands, workingDirectory(request.Cwd))
+	return write(antigravityVerdict{decision.Decision, decision.Reason})
 }
 
 // spellings prints each argument's peel as a map: every spelling the guards
@@ -276,7 +257,7 @@ func spellings() error {
 // order: allow, ask, or deny, or null to leave the command to the host.
 func decide() error {
 	if len(os.Args) < 4 {
-		return fmt.Errorf("usage: shell-unwrap decide claude|codex|cursor SETTINGS < items")
+		return fmt.Errorf("usage: shell-unwrap decide claude|codex SETTINGS < items")
 	}
 	host, settings := os.Args[2], os.Args[3]
 	rules, err := unwrap.LoadRules(settings, filepath.Join(filepath.Dir(settings), reasonsFile))
@@ -296,8 +277,6 @@ func decide() error {
 		switch host {
 		case "claude":
 			found = rules.Decide(item.Script, item.Cwd)
-		case "cursor":
-			found = rules.CursorDecision(item.Script, item.Cwd)
 		case "codex":
 			if reason := rules.CodexDenial(item.Script, item.Cwd); reason != "" {
 				found = &unwrap.Decision{Decision: "deny", Reason: reason}

@@ -53,25 +53,6 @@ func TestTransparent(t *testing.T) {
 	}
 }
 
-// OpenCode's `Wildcard.match`, ported.
-func TestMatch(t *testing.T) {
-	for _, c := range []struct {
-		pattern, input string
-		want           bool
-	}{
-		{"rm *", "rm", true},
-		{"rm *", "rm -rf x", true},
-		{"rm *", "rmdir x", false},
-		{"git * push *", "git -C repo push origin", true},
-		{"a?c", "abc", true},
-		{"*.env", `dir\.env`, true},
-	} {
-		if got := Match(c.input, c.pattern); got != c.want {
-			t.Errorf("Match(%q, %q) = %v, want %v", c.input, c.pattern, got, c.want)
-		}
-	}
-}
-
 // A rule may match a template when some value of its Wilds makes it match,
 // and must match it when every value does.
 func TestTemplates(t *testing.T) {

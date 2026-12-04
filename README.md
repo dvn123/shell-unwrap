@@ -1,11 +1,11 @@
 # shell-unwrap
 
-Applies your shell permission rules to wrapped commands, as Claude Code, Codex
-and Cursor hooks, an OpenCode 2 plugin, and a Pi extension that share one peel.
-The hooks are one Go binary, `dist/hook/shell-unwrap`, which takes its host as
-the first argument: `claude`, `codex` or `cursor`. The OpenCode plugin and the
-Pi extension run inside their hosts, so they stay TypeScript and ask the same
-binary: the plugin its `opencode` operations, the extension its `codex` host.
+Applies your shell permission rules to wrapped commands, as Antigravity, Claude
+Code and Codex hooks, an OpenCode 2 plugin, and a Pi extension that share one
+peel. The hooks are one Go binary, `dist/hook/shell-unwrap`, which takes its
+host as the first argument: `antigravity`, `claude` or `codex`. The OpenCode
+plugin and the Pi extension run inside their hosts, so they stay TypeScript and
+ask the same binary through `shell-unwrap judge`.
 
 OpenCode matches a `shell` rule against a command's raw text, so a deny for
 `rm *` does not catch `timeout 30 rm -rf x`, `FOO=1 rm -rf x`, or
@@ -14,8 +14,6 @@ wrapper, which multiplies a ruleset many times over. Claude Code peels some
 wrappers itself and its denies catch most peeled spellings, but a loop, a
 subshell, a command substitution, `xargs -n1`, or `env -u` prompts even when
 every program in it is allowed, and it never shows the model why a deny exists.
-Cursor Desktop's terminal allowlist has no deny list at all, so a broad allow
-such as `git` also allows every `git` command a deny would forbid.
 
 ## How it works
 
@@ -59,7 +57,8 @@ its input, or puts it in place of its replacement string (`-I`, `-J`), so the
 command must pass with that input in place: an exact rule never carries it,
 and a guard judges it. A wrapper whose grammar runs scripts (`hyperfine`) is
 judged by every script it runs, each analysed as a command from where it runs,
-when no rule of its own decides it. A profiler that launches a command
+when no rule of its own decides it. The guards read each command inside such a
+script too, so `hyperfine 'rm -rf x'` meets a deny for `rm *`. A profiler that launches a command
 (`samply record`, `py-spy record -- …`, `leaks -atExit -- …`) is a wrapper
 like any other; one that reads its own options among the command's words
 carries an allow only to the words after a `--`. A narrower rule matching any spelling on
@@ -81,20 +80,45 @@ It does not interpret `sh -c` or `eval` payloads, or skip options between a
 program and its subcommand: a rule set covers those with a `prog -* sub` hole,
 as coding-agent-sync writes one for every ask and deny.
 
-### OpenCode
+### Whole-policy hosts
 
-The plugin hooks `permission.evaluate`, which OpenCode runs for every shell
-decision that its rules did not already deny, and has the binary, installed as
-`shell-unwrap` one directory above the plugin, judge spellings by the agent's
-rules followed by the session's, last match wins; the catch-all `*` rule never
-makes a spelling ask. zsh's reading of a command, quoting removed, is judged
-as one more spelling, and an allow is carried through a wrapper only when zsh
-fixes every word, so `timeout 30 git push $X` asks however `git *` reads. The
-binary asks for the rules only when a command has something to peel, and the plugin denies the command if it cannot load the
-rules or run the binary. With the policy's `prompts` set to `deny`, a shell
-command that would still ask is denied instead, naming what needs approval.
+Antigravity, OpenCode and Pi get no shell rules from the compiler, so
+shell-unwrap is their whole command policy. They read the `shell-unwrap.json`
+beside the binary: Claude's whole `permissions` object, the deny reasons, and
+the policy. A command the rules leave undecided asks.
+
+`shell-unwrap judge` is the entry point of the OpenCode plugin and the Pi
+extension. It reads `{"commands": [...], "cwd": "..."}` on stdin and prints
+`{"decision": "allow"|"ask"|"deny", "reason": "..."}`. Of several commands, the
+strictest decides: a deny before an ask before an allow, with the reason of the
+first command that has that decision. An error leaves the caller to fail
+closed.
+
+#### Antigravity
+
+The hook is a `PreToolUse` command in `~/.gemini/config/hooks.json`, and the
+binary sits beside it. It judges a `run_command` call and answers `allow`,
+`ask` or `deny` in Antigravity's own spelling. Any other tool gets `allow`,
+which defers to Antigravity's own rules. An error blocks the call, so its
+guards fail closed.
+
+#### OpenCode
+
+The plugin hooks `permission.evaluate`. `opencode.json` holds one shell rule,
+`shell * ask`, and the plugin answers every shell evaluation with the binary's
+decision for the commands OpenCode found: allow, ask, or deny with the rule's
+reason. The binary sits one directory above the plugin. OpenCode's own deny,
+such as an agent that denies shell, never reaches the plugin and stands. Any
+other native shell rule of an agent or session is replaced by the binary's
+decision. The plugin denies the command when the binary cannot run. With the
+policy's `prompts` set to `deny`, a shell command that would still ask is
+denied instead, naming what needs approval.
 
 ### Claude Code
+
+Grok Build runs this hook too. The `Bash(...)` rules stay native in
+`settings.json`, and the hook reads them and answers allow, ask, deny, or
+nothing.
 
 The hook is a `Bash` and `Monitor` PreToolUse command; Monitor runs its
 `command` in the Bash tool's shell. It judges every simple command in the
@@ -226,25 +250,14 @@ text, and a file created after the check is the race every judged path has.
 decision and whether what zsh ran broke the rules, and
 `shell-unwrap why SETTINGS CWD` reads JSON-quoted commands, one per line, and
 prints each one's decision and, when it is not allowed, the first reason.
-
-### Cursor
-
-The hook is a `beforeShellExecution` command in `~/.cursor/hooks.json`, which
-both Cursor Desktop and the Cursor CLI load; Desktop can refuse user-local
-plugins, so it is not one. The binary sits in `~/.cursor/hooks/`. It reads `Bash(...)` ask and deny rules from the
-`permissions` of the `shell-unwrap.json` beside it and judges every simple
-command, including those inside functions and after declarations, with the
-same peel and matching as the Claude hook. It denies the command when any
-spelling of one is denied, and asks when any is asked. It also asks when it
-cannot parse the command or read its rules, so the guards fail closed.
-Otherwise it prints `{}`: Cursor ignores an `allow` from this hook, so the
-terminal allowlist still decides, and the hook only adds prompts and refusals.
+`shell-unwrap wrappers` prints the programs the guards see through, so a
+compiler writes no copy of a deny or ask rule behind them.
 
 ### Codex
 
 The hook is a `Bash` `PreToolUse` command in `~/.codex/config.toml`, and the
 binary sits in `~/.codex/hooks/` beside a `shell-unwrap.json` that holds the
-deny rules as `Bash(...)` entries. Codex prefix rules match a literal argv
+deny rules as `Bash(...)` entries. Codex keeps its native rules. Codex prefix rules match a literal argv
 prefix and hold no text rule, so the hook judges every command inside a call
 with the Claude hook's peel and matching, and denies it when any spelling of
 one is denied. It only denies: Codex rejects an `ask` from a `PreToolUse`
@@ -257,34 +270,36 @@ the user trusts it in `/hooks`.
 
 The extension, `dist/pi/index.js`, sits in
 `~/.pi/agent/extensions/shell-unwrap/` beside the binary and its
-`shell-unwrap.json`. On every `bash` tool call it runs the binary's Codex host
-and blocks the call with the hook's reason when the hook denies, or when the
-hook cannot run. It never asks: the permission system Pi runs alongside it,
-pi-permission-system, already asks for a command behind a wrapper it does not
-know.
+`shell-unwrap.json`. pi-permission-system's `bash` map is always
+`{"*": "allow"}`, so the extension decides every `bash` call with
+`shell-unwrap judge`. An allow runs the command. A deny blocks it with the
+reason. An ask prompts the user with "Yes / Yes, for this session / No"; a
+session approval covers that exact command. Without a UI an ask blocks. The
+extension blocks the call when the binary cannot run. If the extension fails to
+load, Pi's `bash` is not gated.
 
 ## Deny reasons
 
 A denied command can tell the model what to run instead. Each entry point reads
-`shell-unwrap.json` from the host's config root (`~/.config/opencode/`,
-`~/.claude/`) or, for Codex, Cursor and Pi, from beside the binary:
+`shell-unwrap.json` from Claude's config root (`~/.claude/`) or, for the other
+hosts, from beside the binary:
 
 ```json
 {"reasons": {"rm *": "use `trash`"}}
 ```
 
 Each key is the exact pattern of a shell deny rule. When the rule that decided
-a denied command has a reason, the denial names it. OpenCode never runs
-`permission.evaluate` for its own denies, so for those the plugin sets the
-reason on the `Permission.BlockedError` from `tool.execute.after`. A missing
-or unreadable file leaves reasons out; it never fails the OpenCode or Claude
-entry point.
+a denied command has a reason, the denial names it. A missing or unreadable
+file leaves the Claude hook's reasons out.
 
 ## Install
 
 coding-agent-sync installs the binary, the OpenCode plugin, and the Pi
-extension with the permissions it compiles, which rely on them; its permission
-audit reads `shell-unwrap spellings`. Build them with:
+extension, with the `shell-unwrap.json` beside the binary, whenever it compiles
+permissions; they rely on them. Its permission
+audit reads `shell-unwrap spellings`. It builds the binary from a checkout of
+this repository and copies the two bundles committed under `dist/opencode/`
+and `dist/pi/`, so commit them when `src/` changes. Build everything with:
 
 ```sh
 bun install
@@ -302,8 +317,8 @@ the hook judges it as a Bash command:
 ```
 
 For OpenCode, copy `dist/opencode/shell-unwrap.js` into
-`~/.config/opencode/plugins/` and `dist/hook/shell-unwrap` into
-`~/.config/opencode/`.
+`~/.config/opencode/plugins/`, `dist/hook/shell-unwrap` into
+`~/.config/opencode/`, and add `shell * ask` to its shell rules.
 
 ## Develop
 
@@ -318,10 +333,10 @@ tests through the built binary. Every Claude decision case is one row of
 (`internal/unwrap/decisions_test.go`) and through the binary
 (`test/claude.test.ts`); add a row for each behaviour. A program's arguments are
 taught in `internal/unwrap/programs.yaml`, whose header lists the fields. The rest are the peel's golden tables
-(`test/spellings.json`, `test/transparent.json`, from `go test`), the OpenCode
-review, the Claude, Codex and Cursor hooks' decisions and the Pi extension's,
-and the zsh oracle, which needs `/bin/zsh`. The parser is mvdan/sh, pinned in
+(`test/spellings.json`, `test/transparent.json`, from `go test`), the Claude and
+Codex hooks' decisions, the OpenCode plugin's and the Pi extension's
+(`test/judge.test.ts`), and the zsh oracle, which needs `/bin/zsh`. The parser is mvdan/sh, pinned in
 `go.mod`. The plugin typechecks against OpenCode 2.2.6's `@opencode/schema`;
 `bunfig.toml` exempts it from the global minimum release age. The live
-OpenCode test lives in coding-agent-sync
-(`tests/capabilities/targets/test_opencode_unwrap.py`).
+OpenCode test lives in coding-agent-capabilities
+(`capabilities/targets/test_opencode_unwrap.py`).

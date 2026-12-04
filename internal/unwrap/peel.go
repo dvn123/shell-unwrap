@@ -146,6 +146,10 @@ func peelOnce(words []string) [][]string {
 	if program := Basename(head); program != "" && program != head {
 		found = append(found, append([]string{program}, words[1:]...))
 	}
+	// `hyperfine 'rm -rf x'` runs each command of the scripts it is given.
+	for _, script := range rolesOf(words).scripts {
+		found = append(found, Guarded(script)...)
+	}
 	parsed := parse(words)
 	if parsed != nil && parsed.Command != -1 && parsed.Grammar.Runs.KeepsLauncher {
 		parsed = nil
@@ -190,6 +194,27 @@ func (parsed *Parsed) runsOption() bool {
 	return slices.ContainsFunc(parsed.Options, func(option Option) bool {
 		return parsed.Grammar.role(option.Name) == "command" && option.Takes
 	})
+}
+
+// Wrappers is the programs peelOnce sees through, by themselves or by a
+// subcommand: those that run a command the guards read without the launcher,
+// and those that run scripts. A guard needs no copy of its rule behind them.
+func Wrappers() []string {
+	peels := func(program *Program) bool {
+		return program.Runs != nil && !program.Runs.KeepsLauncher || program.Operands == "script"
+	}
+	var found []string
+	for name, program := range programs {
+		seen := peels(program)
+		for _, subcommand := range program.Subcommands {
+			seen = seen || peels(subcommand)
+		}
+		if seen {
+			found = append(found, name)
+		}
+	}
+	slices.Sort(found)
+	return found
 }
 
 // Spellings is every distinct peeled spelling of words, excluding words

@@ -232,7 +232,6 @@ describe("claude hook", () => {
       return JSON.parse(await new Response(run.stdout).text());
     };
     expect(await decide("claude")).toEqual(["allow", "deny", "ask", "deny", "deny"]);
-    expect(await decide("cursor")).toEqual([null, "deny", "ask", null, "deny"]);
     expect(await decide("codex")).toEqual([null, "deny", null, null, "deny"]);
   });
 

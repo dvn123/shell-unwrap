@@ -127,6 +127,12 @@
     "rm -r -f <xargs-input>",
     "rm -r -f"
   ],
+  "hyperfine -p 'make clean' 'timeout 5 rmdir y'": [
+    "hyperfine -p make clean timeout 5 rmdir y",
+    "make clean",
+    "timeout 5 rmdir y",
+    "rmdir y"
+  ],
   "xargs -I {} rm -rf {}": [
     "rm -rf {}",
     "rm -rf <xargs-input>",
