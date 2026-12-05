@@ -64,9 +64,9 @@ beforeAll(() => {
   writeFileSync(join(root, "linked/commondir"), "../bare\n");
   cpSync(DIST, join(root, "hooks"), { recursive: true });
   const policy = readFileSync(join(import.meta.dir, "policy.json"), "utf8").replaceAll("{extra}", join(root, "extra"));
-  const { permissions, reasons, policy: judgement } = JSON.parse(policy);
+  const { permissions, commands, policy: judgement } = JSON.parse(policy);
   writeFileSync(join(root, "settings.json"), JSON.stringify({ permissions }));
-  writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ reasons, policy: judgement }));
+  writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ commands, policy: judgement }));
 });
 
 async function hook(tool: string, command: string, mode = "default") {

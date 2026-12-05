@@ -8,8 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const DIST = join(import.meta.dir, "../dist/hook");
-const DENY = ["rm *", "git push --force *", "git -* push --force *", "curl * -T*"];
-const REASONS = { "rm *": "use trash" };
+const DENY = [
+  { command: "rm", reason: "use trash" },
+  { command: "git", subcommand: ["push", "--force"] },
+  { command: "curl", text: [" -T"] },
+];
 
 const CASES: [string, boolean][] = [
   ["git status", false],
@@ -39,7 +42,7 @@ function install(rules: object | undefined): string {
 }
 
 beforeAll(() => {
-  installed = install({ permissions: { deny: DENY.map((pattern) => `Bash(${pattern})`) }, reasons: REASONS });
+  installed = install({ commands: { deny: DENY } });
 });
 
 async function hook(root: string, event: unknown) {

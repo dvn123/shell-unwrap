@@ -246,7 +246,7 @@ hyperfine	hyperfine --input ~/.ssh/id_ed25519 'wc -l'	deny	Read(~/.ssh/**)
 hyperfine	hyperfine -P n 1 3 'head -n {n} x'	abstain	the option -P
 # An empty $x makes the second -n the first one's value, and rm a script.
 hyperfine	hyperfine -n $x -n 'rm -rf y' 'git status'	abstain	only some of the ways
-hyperfine	hyperfine "rg $x"	abstain	run-time script
+hyperfine	hyperfine "rg $x"	deny	after `--`
 hyperfine	hyperfine -S python3 'rg x'	abstain	the option -S
 hyperfine	(cd {extra}); hyperfine 'rg x'	abstain	run-time directory
 # Profilers carry the decision of the command they launch, and are judged by

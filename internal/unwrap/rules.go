@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// Rule is one Bash rule pattern and the reason its deny names, if any.
+// Rule is one command rule pattern and the reason its deny names, if any.
 type Rule struct {
 	Pattern string
 	Reason  string
@@ -17,8 +18,8 @@ type Rule struct {
 // the rest.
 type bucket map[string][]Rule
 
-// Rules is a host's Bash rules and the directories Claude Code lets commands
-// work in.
+// Rules is a host's command rules and the directories Claude Code lets
+// commands work in.
 type Rules struct {
 	Allow, Ask, Deny bucket
 	Directories      []string
@@ -31,7 +32,8 @@ type Rules struct {
 }
 
 // Permissions is the `permissions` object of Claude Code's settings, and of
-// the `shell-unwrap.json` the other hosts read.
+// the `shell-unwrap.json` the other hosts read: its Read and Edit rules and
+// its directories. Its Bash rules are not read.
 type Permissions struct {
 	Allow                 []string `json:"allow"`
 	Ask                   []string `json:"ask"`
@@ -39,8 +41,87 @@ type Permissions struct {
 	AdditionalDirectories []string `json:"additionalDirectories"`
 }
 
-// Reasons says why a deny rule exists, by the rule's exact pattern.
-type Reasons map[string]string
+// CommandRule is one rule of `shell-unwrap.json`: a program and the words
+// that follow it, narrowed by word sequences anywhere after them (Tail) or by
+// text anywhere in the command (Text). Exact admits nothing after the
+// subcommand. Reason is what a deny tells the agent to do instead.
+type CommandRule struct {
+	Command    string     `json:"command"`
+	Subcommand []string   `json:"subcommand"`
+	Tail       [][]string `json:"tail"`
+	Text       []string   `json:"text"`
+	Exact      bool       `json:"exact"`
+	Reason     string     `json:"reason"`
+}
+
+// Commands is the `commands` object of `shell-unwrap.json`. Options are the
+// options an allow for a program carries over between it and its subcommand;
+// an ask or deny matches any options there. SecretNames are denied wherever a
+// command names them, and Unmatched "allow" allows what no ask or deny meets.
+type Commands struct {
+	Allow       []CommandRule       `json:"allow"`
+	Ask         []CommandRule       `json:"ask"`
+	Deny        []CommandRule       `json:"deny"`
+	Options     map[string][]string `json:"options"`
+	SecretNames []string            `json:"secret_names"`
+	Unmatched   string              `json:"unmatched"`
+}
+
+// anyOptions is the hole for any options before a guard's subcommand.
+var anyOptions = []string{"-"}
+
+// patterns are the globs a rule stands for behind prefix: its head, bare and
+// with each of options before the subcommand, then each tail right after the
+// head or after other words, then each text.
+func (rule CommandRule) patterns(options []string, prefix string) []string {
+	// A `~/` program is also typed `$HOME/`.
+	programs := []string{rule.Command}
+	if rest, ok := strings.CutPrefix(rule.Command, "~/"); ok {
+		programs = append(programs, "$HOME/"+rest)
+	}
+	subcommand := strings.Join(rule.Subcommand, " ")
+	var heads []string
+	for _, program := range programs {
+		if subcommand == "" {
+			heads = append(heads, prefix+program)
+			continue
+		}
+		heads = append(heads, prefix+program+" "+subcommand)
+		for _, option := range options {
+			heads = append(heads, prefix+program+" "+option+"* "+subcommand)
+		}
+	}
+	if rule.Exact {
+		return heads
+	}
+	stems := heads
+	if len(rule.Tail) > 0 {
+		stems = nil
+		for _, head := range heads {
+			for _, tail := range rule.Tail {
+				words := strings.Join(tail, " ")
+				stems = append(stems, head+" "+words, head+" * "+words)
+			}
+		}
+	}
+	var found []string
+	for _, stem := range stems {
+		if len(rule.Text) == 0 {
+			found = append(found, stem+" *")
+			// A final ` *` matches the bare command only as the sole wildcard.
+			if strings.Contains(stem, "*") {
+				found = append(found, stem)
+			}
+		}
+		for _, text := range rule.Text {
+			found = append(found, stem+"*"+text+"*")
+			if bare, ok := strings.CutSuffix(text, " "); ok {
+				found = append(found, stem+"*"+bare)
+			}
+		}
+	}
+	return found
+}
 
 func head(pattern string) string {
 	first, _, _ := strings.Cut(pattern, " ")
@@ -50,82 +131,90 @@ func head(pattern string) string {
 	return first
 }
 
-func bashPatterns(entries []string) []string {
-	var found []string
-	for _, entry := range entries {
-		switch {
-		case entry == "Bash":
-			found = append(found, "*")
-		case strings.HasPrefix(entry, "Bash(") && strings.HasSuffix(entry, ")"):
-			found = append(found, entry[len("Bash("):len(entry)-1])
+func (b bucket) add(pattern, reason string) {
+	key := head(pattern)
+	b[key] = append(b[key], Rule{Pattern: pattern, Reason: reason})
+}
+
+// guards indexes ask or deny rules. Each also stands behind every policy
+// wrapper the peel does not see through, right before the command and with
+// the wrapper's arguments between.
+func guards(rules []CommandRule, policy Policy) bucket {
+	prefixes := []string{""}
+	for wrapper := range policy.Wrappers {
+		if !slices.Contains(Wrappers(), wrapper) {
+			prefixes = append(prefixes, wrapper+" ", wrapper+" * ")
+		}
+	}
+	slices.Sort(prefixes)
+	found := bucket{}
+	for _, rule := range rules {
+		for _, prefix := range prefixes {
+			for _, pattern := range rule.patterns(anyOptions, prefix) {
+				found.add(pattern, rule.Reason)
+			}
 		}
 	}
 	return found
 }
 
-func newBucket(entries []string, reasons Reasons) bucket {
-	found := bucket{}
-	for _, pattern := range bashPatterns(entries) {
-		key := head(pattern)
-		found[key] = append(found[key], Rule{Pattern: pattern, Reason: reasons[pattern]})
-	}
-	return found
-}
-
-// BuildRules indexes a permissions object's Bash rules.
-func BuildRules(permissions Permissions, reasons Reasons) Rules {
+// BuildRules indexes the command rules, and a permissions object's path
+// rules and directories.
+func BuildRules(permissions Permissions, commands Commands, policy Policy) Rules {
 	directories := make([]string, 0, len(permissions.AdditionalDirectories))
 	for _, directory := range permissions.AdditionalDirectories {
 		directories = append(directories, real(directory))
 	}
-	paths := append(pathRules("allow", permissions.Allow), pathRules("ask", permissions.Ask)...)
-	return Rules{
-		Allow:       newBucket(permissions.Allow, reasons),
-		Ask:         newBucket(permissions.Ask, reasons),
-		Deny:        newBucket(permissions.Deny, reasons),
-		Directories: directories,
-		Paths:       append(paths, pathRules("deny", permissions.Deny)...),
-	}
-}
-
-// ReadExtras reads what shell-unwrap.json adds to the rules:
-// `{"reasons": {"<rule pattern>": "<reason>"}, "policy": {…}}`. Both are
-// optional, so a missing or unreadable file leaves them out rather than
-// failing the caller, which would drop the wrapped-command denies with it.
-func ReadExtras(path string) (Reasons, Policy) {
-	var file struct {
-		Reasons map[string]any `json:"reasons"`
-		Policy  Policy         `json:"policy"`
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(data, &file) != nil {
-		return Reasons{}, Policy{}
-	}
-	reasons := Reasons{}
-	for pattern, reason := range file.Reasons {
-		if text, ok := reason.(string); ok {
-			reasons[pattern] = text
+	allow := bucket{}
+	if commands.Unmatched == "allow" {
+		allow.add("*", "")
+	} else {
+		for _, rule := range commands.Allow {
+			for _, pattern := range rule.patterns(commands.Options[rule.Command], "") {
+				allow.add(pattern, "")
+			}
 		}
 	}
-	return reasons, file.Policy
+	deny := guards(commands.Deny, policy)
+	for _, name := range commands.SecretNames {
+		deny.add("*"+name+"*", "")
+	}
+	paths := append(pathRules("allow", permissions.Allow), pathRules("ask", permissions.Ask)...)
+	return Rules{
+		Allow:       allow,
+		Ask:         guards(commands.Ask, policy),
+		Deny:        deny,
+		Directories: directories,
+		Paths:       append(paths, pathRules("deny", permissions.Deny)...),
+		Policy:      policy,
+	}
 }
 
-// LoadRules reads the `permissions` of a settings file, and the reasons and
-// policy of a shell-unwrap.json.
-func LoadRules(settings, extras string) (Rules, error) {
-	var file struct {
+// LoadRules reads the `permissions` of a settings file, which anchors its
+// path rules, and the `commands` and `policy` of a shell-unwrap.json. Both
+// must be readable: without the commands every deny would be dropped.
+func LoadRules(settings, policy string) (Rules, error) {
+	var paths struct {
 		Permissions Permissions `json:"permissions"`
 	}
-	data, err := os.ReadFile(settings)
-	if err != nil {
-		return Rules{}, err
+	var commands struct {
+		Commands Commands `json:"commands"`
+		Policy   Policy   `json:"policy"`
 	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return Rules{}, err
+	for _, file := range []struct {
+		path string
+		into any
+	}{{settings, &paths}, {policy, &commands}} {
+		data, err := os.ReadFile(file.path)
+		if err != nil {
+			return Rules{}, err
+		}
+		if err := json.Unmarshal(data, file.into); err != nil {
+			return Rules{}, err
+		}
 	}
-	reasons, policy := ReadExtras(extras)
-	rules := BuildRules(file.Permissions, reasons)
-	rules.Root, rules.Policy = filepath.Dir(settings), policy
+	rules := BuildRules(paths.Permissions, commands.Commands, commands.Policy)
+	rules.Root = filepath.Dir(settings)
 	return rules, nil
 }
 

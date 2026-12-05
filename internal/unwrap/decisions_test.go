@@ -50,14 +50,14 @@ func tableRules(t *testing.T, root string) Rules {
 	data = []byte(strings.ReplaceAll(string(data), "{extra}", filepath.Join(root, "extra")))
 	var policy struct {
 		Permissions Permissions `json:"permissions"`
-		Reasons     Reasons     `json:"reasons"`
+		Commands    Commands    `json:"commands"`
 		Policy      Policy      `json:"policy"`
 	}
 	if err := json.Unmarshal(data, &policy); err != nil {
 		t.Fatal(err)
 	}
-	rules := BuildRules(policy.Permissions, policy.Reasons)
-	rules.Root, rules.Policy = root, policy.Policy
+	rules := BuildRules(policy.Permissions, policy.Commands, policy.Policy)
+	rules.Root = root
 	return rules
 }
 

@@ -58,6 +58,23 @@ const DENY = [
   "*SECRET_TOKEN*",
 ];
 const ASK = ["git clean *", "git -* clean *"];
+// The same rules as the hook reads them. The globs above stay the oracle's
+// own reading, so it does not share the hook's lowering.
+const COMMANDS = {
+  allow: ALLOW.map((pattern) =>
+    pattern === "true" ? { command: "true", exact: true } : { command: pattern.replace(" *", "") },
+  ),
+  ask: [{ command: "git", subcommand: ["clean"] }],
+  deny: [
+    { command: "git", subcommand: ["worktree", "add"] },
+    { command: "git", subcommand: ["push"], tail: [["--force"]] },
+    { command: "git", text: ["core.pager", "-c alias."] },
+    { command: "rm" },
+    { command: "rg", tail: [["--pre"]] },
+    { command: "curl", text: [" -K"] },
+  ],
+  secret_names: ["SECRET_TOKEN"],
+};
 const SECRET = "s3cr3t-value";
 // zsh options of Claude Code's agent shell on macOS that change parsing or
 // expansion; everything else is zsh's default.
@@ -208,9 +225,8 @@ beforeAll(() => {
   // The hook installed in a Claude root, as coding-agent-sync installs it.
   mkdirSync(join(root, "claude/hooks"), { recursive: true });
   cpSync(BINARY, join(root, "claude/hooks/shell-unwrap"));
-  const bash = (patterns: string[]) => patterns.map((pattern) => `Bash(${pattern})`);
-  const permissions = { allow: bash(ALLOW), deny: bash(DENY), ask: bash(ASK) };
-  writeFileSync(join(root, "claude/settings.json"), JSON.stringify({ permissions }));
+  writeFileSync(join(root, "claude/settings.json"), "{}");
+  writeFileSync(join(root, "claude/shell-unwrap.json"), JSON.stringify({ commands: COMMANDS }));
 });
 
 /** The hook's decision for `script`, run the way Claude Code runs it. */

@@ -11,17 +11,20 @@ import { gate } from "../src/pi.ts";
 
 const DIST = join(import.meta.dir, "../dist/hook");
 const { policy: POLICY } = await Bun.file(join(import.meta.dir, "policy.json")).json();
-const PERMISSIONS = {
-  allow: ["Bash(git status *)", "Bash(bq *)", "Bash(make check)"],
-  ask: ["Bash(bq cp *)"],
-  deny: ["Bash(rm *)"],
+const COMMANDS = {
+  allow: [
+    { command: "git", subcommand: ["status"] },
+    { command: "bq" },
+    { command: "make", subcommand: ["check"], exact: true },
+  ],
+  ask: [{ command: "bq", subcommand: ["cp"] }],
+  deny: [{ command: "rm", reason: "use trash" }],
 };
-const REASONS = { "rm *": "use trash" };
 
 function install(policy: object): string {
   const root = mkdtempSync(join(tmpdir(), "shell-unwrap-judge-"));
   cpSync(DIST, root, { recursive: true });
-  writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ permissions: PERMISSIONS, reasons: REASONS, policy }));
+  writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ commands: COMMANDS, policy }));
   return join(root, "shell-unwrap");
 }
 

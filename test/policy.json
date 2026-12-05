@@ -1,58 +1,124 @@
 {
   "permissions": {
+    "allow": ["Edit(**)", "Edit(//tmp/**)"],
+    "ask": ["Edit(**/*.lock)"],
+    "deny": ["Read(//**/.env)", "Edit(//**/.env)", "Read(~/.ssh/**)"],
+    "additionalDirectories": ["{extra}"]
+  },
+  "commands": {
     "allow": [
-      "Bash(git status *)",
-      "Bash(git diff *)",
-      "Bash(gh api *)",
-      "Bash(rg *)",
-      "Bash(echo *)",
-      "Bash(test *)",
-      "Bash(jq -r *)",
-      "Bash(ls *)",
-      "Bash(wc *)",
-      "Bash(fd *)",
-      "Bash(head *)",
-      "Bash(mktemp *)",
-      "Bash(uv run *)",
-      "Edit(**)",
-      "Edit(//tmp/**)",
-      "Bash(setopt pipefail)",
-      "Bash(cd *)",
-      "Bash(tee *)",
-      "Bash(memray flamegraph *)"
+      {
+        "command": "git",
+        "subcommand": ["status"]
+      },
+      {
+        "command": "git",
+        "subcommand": ["diff"]
+      },
+      {
+        "command": "gh",
+        "subcommand": ["api"]
+      },
+      {
+        "command": "rg"
+      },
+      {
+        "command": "echo"
+      },
+      {
+        "command": "test"
+      },
+      {
+        "command": "jq",
+        "subcommand": ["-r"]
+      },
+      {
+        "command": "ls"
+      },
+      {
+        "command": "wc"
+      },
+      {
+        "command": "fd"
+      },
+      {
+        "command": "head"
+      },
+      {
+        "command": "mktemp"
+      },
+      {
+        "command": "uv",
+        "subcommand": ["run"]
+      },
+      {
+        "command": "setopt",
+        "subcommand": ["pipefail"],
+        "exact": true
+      },
+      {
+        "command": "cd"
+      },
+      {
+        "command": "tee"
+      },
+      {
+        "command": "memray",
+        "subcommand": ["flamegraph"]
+      }
     ],
     "ask": [
-      "Bash(git push *)",
-      "Bash(git -* push *)",
-      "Edit(**/*.lock)"
+      {
+        "command": "git",
+        "subcommand": ["push"]
+      }
     ],
     "deny": [
-      "Bash(rm *)",
-      "Bash(find *)",
-      "Bash(python3 - *)",
-      "Bash(uv run * python - *)",
-      "Bash(git clean *)",
-      "Bash(git -* clean *)",
-      "Bash(gh api -X POST *)",
-      "Bash(gh api --method POST *)",
-      "Bash(git rebase -i *)",
-      "Read(//**/.env)",
-      "Edit(//**/.env)",
-      "Read(~/.ssh/**)",
-      "Bash(*SECRET_TOKEN*)",
-      "Bash(rg * --pre *)",
-      "Bash(git*core.pager*)",
-      "Bash(git*ext::*)",
-      "Bash(git config*alias.*)",
-      "Bash(git -* config*alias.*)"
+      {
+        "command": "rm",
+        "reason": "use trash"
+      },
+      {
+        "command": "find"
+      },
+      {
+        "command": "python3",
+        "subcommand": ["-"],
+        "reason": "write a script"
+      },
+      {
+        "command": "uv",
+        "subcommand": ["run"],
+        "tail": [["python", "-"]]
+      },
+      {
+        "command": "git",
+        "subcommand": ["clean"]
+      },
+      {
+        "command": "gh",
+        "subcommand": ["api"],
+        "tail": [["-X", "POST"], ["--method", "POST"]]
+      },
+      {
+        "command": "git",
+        "subcommand": ["rebase", "-i"]
+      },
+      {
+        "command": "rg",
+        "tail": [["--pre"]]
+      },
+      {
+        "command": "git",
+        "text": ["core.pager", "ext::"]
+      },
+      {
+        "command": "git",
+        "subcommand": ["config"],
+        "text": ["alias."]
+      }
     ],
-    "additionalDirectories": [
-      "{extra}"
-    ]
-  },
-  "reasons": {
-    "rm *": "use trash",
-    "python3 - *": "write a script"
+    "secret_names": ["SECRET_TOKEN"]
   },
   "policy": {
     "wrappers": {
@@ -61,37 +127,11 @@
       "nocorrect": [],
       "noglob": [],
       "nohup": [],
-      "env": [
-        "-i",
-        "--ignore-environment",
-        "-u",
-        "--unset"
-      ],
-      "nice": [
-        "-n",
-        "--adjustment"
-      ],
-      "stdbuf": [
-        "-e",
-        "-i",
-        "-o",
-        "--error",
-        "--input",
-        "--output"
-      ],
-      "time": [
-        "-p"
-      ],
-      "timeout": [
-        "-k",
-        "--kill-after",
-        "-s",
-        "--signal",
-        "--foreground",
-        "--preserve-status",
-        "-v",
-        "--verbose"
-      ],
+      "env": ["-i", "--ignore-environment", "-u", "--unset"],
+      "nice": ["-n", "--adjustment"],
+      "stdbuf": ["-e", "-i", "-o", "--error", "--input", "--output"],
+      "time": ["-p"],
+      "timeout": ["-k", "--kill-after", "-s", "--signal", "--foreground", "--preserve-status", "-v", "--verbose"],
       "xargs": [
         "-0",
         "-d",
@@ -115,24 +155,12 @@
         "--null",
         "--verbose"
       ],
-      "hyperfine": [
-        "*"
-      ],
-      "samply": [
-        "*"
-      ],
-      "py-spy": [
-        "*"
-      ],
-      "leaks": [
-        "*"
-      ],
-      "dotnet-trace": [
-        "*"
-      ],
-      "dotnet-counters": [
-        "*"
-      ]
+      "hyperfine": ["*"],
+      "samply": ["*"],
+      "py-spy": ["*"],
+      "leaks": ["*"],
+      "dotnet-trace": ["*"],
+      "dotnet-counters": ["*"]
     },
     "assignments": [
       "GIT_EDITOR=true",
@@ -181,12 +209,6 @@
       "DEBIAN_FRONTEND",
       "GIT_TERMINAL_PROMPT"
     ],
-    "shell_options": [
-      "errexit",
-      "nounset",
-      "pipefail",
-      "verbose",
-      "xtrace"
-    ]
+    "shell_options": ["errexit", "nounset", "pipefail", "verbose", "xtrace"]
   }
 }

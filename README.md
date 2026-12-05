@@ -19,9 +19,11 @@ every program in it is allowed, and it never shows the model why a deny exists.
 
 shell-unwrap applies rules; it holds none. It reads three inputs:
 
-- the host's rules: Claude Code's `permissions` (Bash, Read and Edit rules and
-  `additionalDirectories`), or the deny and ask rules in the `shell-unwrap.json`
-  beside the other hosts' binary;
+- the command rules in a `shell-unwrap.json`, in Claude Code's config root or
+  beside the other hosts' binary (see [Rules](#rules));
+- the path rules: the Read and Edit rules and `additionalDirectories` of
+  Claude Code's `permissions`, in its `settings.json` or, for the other hosts,
+  in that `shell-unwrap.json`;
 - the policy in that `shell-unwrap.json`: the wrappers an allow carries through,
   each with the options that keep it the same command (`*` for every option
   its grammar reads), the assignments that change nothing a rule decides
@@ -76,16 +78,16 @@ lists every option, one it does not list, even when a rule allows the
 command. A launcher whose rules
 name its command with it (`uv run`, as `uv run * python - *`) is not peeled.
 
-It does not interpret `sh -c` or `eval` payloads, or skip options between a
-program and its subcommand: a rule set covers those with a `prog -* sub` hole,
-as coding-agent-sync writes one for every ask and deny.
+It does not interpret `sh -c` or `eval` payloads. Options between a program
+and its subcommand are the rules' to cover: an ask or deny matches any of them
+(`prog -* sub`), and an allow only those its `options` list.
 
 ### Whole-policy hosts
 
 Antigravity, OpenCode and Pi get no shell rules from the compiler, so
 shell-unwrap is their whole command policy. They read the `shell-unwrap.json`
-beside the binary: Claude's whole `permissions` object, the deny reasons, and
-the policy. A command the rules leave undecided asks.
+beside the binary: the command rules, the policy, and Claude's `permissions`
+object for its path rules. A command the rules leave undecided asks.
 
 `shell-unwrap judge` is the entry point of the OpenCode plugin and the Pi
 extension. It reads `{"commands": [...], "cwd": "..."}` on stdin and prints
@@ -116,23 +118,24 @@ denied instead, naming what needs approval.
 
 ### Claude Code
 
-Grok Build runs this hook too. The `Bash(...)` rules stay native in
-`settings.json`, and the hook reads them and answers allow, ask, deny, or
-nothing.
+Grok Build runs this hook too. The hook is Claude's whole command policy: the
+command rules sit in `shell-unwrap.json` in the Claude root, not as
+`Bash(...)` rules in `settings.json`, and the hook answers allow, ask, deny,
+or nothing. A command it leaves undecided stays with Claude, which prompts
+unless a rule the user granted allows it.
 
 The hook is a `Bash` and `Monitor` PreToolUse command; Monitor runs its
 `command` in the Bash tool's shell. It judges every simple command in the
 script, including those in loops, pipelines, subshells, and command and
-process substitutions, against the `Bash(...)` rules in `settings.json` with
-Claude's glob matching. It denies the whole command when any spelling of one is
+process substitutions, against the command rules, matched as Claude matches a
+Bash glob. It denies the whole command when any spelling of one is
 denied, asks when any spelling of one is asked, and allows it when every one
 provably reaches an allow. Claude skips its own prompts after a hook allow and
-evaluates only its deny and ask rules, so an allow must never be wrong. Claude
-itself peels `xargs` only bare, so a rule set may leave `xargs` with options to
-this hook; it therefore asks when it cannot parse the command or fails, and its
-guards fail closed. Claude's bypass permissions mode still shows a hook's ask,
-so in that mode the hook never asks; its denies still apply, as Claude's own
-deny rules do.
+evaluates only its deny and ask rules, so an allow must never be wrong. It
+asks when it cannot parse the command, cannot read `settings.json` or
+`shell-unwrap.json`, or fails, so its guards fail closed. Claude's bypass
+permissions mode still shows a hook's ask, so in that mode the hook never
+asks; its denies still apply.
 
 Some commands it leaves to Claude only because of how they are written: a
 program named at run time, `git -C` or `cd` to a run-time directory, a
@@ -250,14 +253,12 @@ text, and a file created after the check is the race every judged path has.
 decision and whether what zsh ran broke the rules, and
 `shell-unwrap why SETTINGS CWD` reads JSON-quoted commands, one per line, and
 prints each one's decision and, when it is not allowed, the first reason.
-`shell-unwrap wrappers` prints the programs the guards see through, so a
-compiler writes no copy of a deny or ask rule behind them.
 
 ### Codex
 
 The hook is a `Bash` `PreToolUse` command in `~/.codex/config.toml`, and the
 binary sits in `~/.codex/hooks/` beside a `shell-unwrap.json` that holds the
-deny rules as `Bash(...)` entries. Codex keeps its native rules. Codex prefix rules match a literal argv
+deny rules. Codex keeps its native rules. Codex prefix rules match a literal argv
 prefix and hold no text rule, so the hook judges every command inside a call
 with the Claude hook's peel and matching, and denies it when any spelling of
 one is denied. It only denies: Codex rejects an `ask` from a `PreToolUse`
@@ -278,19 +279,40 @@ session approval covers that exact command. Without a UI an ask blocks. The
 extension blocks the call when the binary cannot run. If the extension fails to
 load, Pi's `bash` is not gated.
 
-## Deny reasons
+## Rules
 
-A denied command can tell the model what to run instead. Each entry point reads
-`shell-unwrap.json` from Claude's config root (`~/.claude/`) or, for the other
-hosts, from beside the binary:
+Each entry point reads `shell-unwrap.json` from Claude's config root
+(`~/.claude/`) or, for the other hosts, from beside the binary:
 
 ```json
-{"reasons": {"rm *": "use `trash`"}}
+{
+  "commands": {
+    "allow": [{"command": "git", "subcommand": ["status"]}],
+    "ask": [{"command": "git", "subcommand": ["push"]}],
+    "deny": [
+      {"command": "rm", "reason": "use `trash`"},
+      {"command": "gh", "subcommand": ["api"], "tail": [["-X", "POST"]]},
+      {"command": "git", "text": ["core.pager"]}
+    ],
+    "options": {"git": ["-C", "--no-pager"]},
+    "secret_names": ["EXAMPLE_TOKEN"]
+  },
+  "policy": {"wrappers": {"timeout": ["-k", "-s"]}}
+}
 ```
 
-Each key is the exact pattern of a shell deny rule. When the rule that decided
-a denied command has a reason, the denial names it. A missing or unreadable
-file leaves the Claude hook's reasons out.
+A rule names a program and the words that follow it. `tail` narrows it to
+word sequences right after those or after other words, `text` to literal text
+anywhere after them, and `exact` admits nothing after them. An ask or deny
+with a subcommand also matches any options before it; an allow only the
+program's `options`. A `~/` program is also read as `$HOME/`. An ask or deny
+also stands behind each policy wrapper the peel does not see through, right
+before the command and with the wrapper's arguments between. `secret_names`
+are denied wherever a command names them, and `"unmatched": "allow"` allows
+what no ask or deny meets, in place of the allow rules. A deny's `reason`
+tells the model what to run instead: when the rule that decided a denied
+command has one, the denial names it. A host that cannot read the file fails
+as it does on any error.
 
 ## Install
 

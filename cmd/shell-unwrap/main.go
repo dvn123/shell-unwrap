@@ -8,7 +8,6 @@
 //	shell-unwrap antigravity|claude|codex      a hook: event on stdin, decision on stdout
 //	shell-unwrap judge                         {"commands", "cwd"} on stdin, {"decision", "reason"} on stdout
 //	shell-unwrap spellings [COMMAND...]        every spelling the guards read in each argument, or each command in a JSON array on stdin
-//	shell-unwrap wrappers                      the programs the guards see through, as a JSON array
 //	shell-unwrap decide HOST SETTINGS          a host's decision for each {script, cwd} in a JSON array on stdin
 //	shell-unwrap why SETTINGS CWD              each stdin line's decision, its message, and why it is not allowed
 package main
@@ -26,7 +25,7 @@ import (
 )
 
 const (
-	reasonsFile = "shell-unwrap.json"
+	rulesFile = "shell-unwrap.json"
 	failed      = "shell-unwrap: the hook failed, so its guards were not checked"
 )
 
@@ -36,14 +35,13 @@ var hosts = map[string]func() error{
 	"codex":       codex,
 	"judge":       judge,
 	"spellings":   spellings,
-	"wrappers":    func() error { return write(unwrap.Wrappers()) },
 	"decide":      decide,
 	"why":         why,
 }
 
 func main() {
 	if len(os.Args) < 2 || hosts[os.Args[1]] == nil {
-		fmt.Fprintln(os.Stderr, "usage: shell-unwrap antigravity|claude|codex|judge|spellings|wrappers|decide|why")
+		fmt.Fprintln(os.Stderr, "usage: shell-unwrap antigravity|claude|codex|judge|spellings|decide|why")
 		os.Exit(2)
 	}
 	if err := hosts[os.Args[1]](); err != nil {
@@ -113,7 +111,7 @@ func claude() error {
 			return &unwrap.Decision{Decision: "ask", Reason: failed}
 		}
 		root := filepath.Dir(dir)
-		rules, err := unwrap.LoadRules(filepath.Join(root, "settings.json"), filepath.Join(root, reasonsFile))
+		rules, err := unwrap.LoadRules(filepath.Join(root, "settings.json"), filepath.Join(root, rulesFile))
 		if err != nil {
 			return &unwrap.Decision{Decision: "ask", Reason: failed}
 		}
@@ -156,14 +154,14 @@ func codex() error {
 	return write(map[string]hookOutput{"hookSpecificOutput": {"PreToolUse", unwrap.Decision{Decision: "deny", Reason: reason}}})
 }
 
-// besideRules reads the rules and reasons from the `shell-unwrap.json` beside
+// besideRules reads the rules and policy from the `shell-unwrap.json` beside
 // the binary.
 func besideRules() (unwrap.Rules, error) {
 	dir, err := here()
 	if err != nil {
 		return unwrap.Rules{}, err
 	}
-	path := filepath.Join(dir, reasonsFile)
+	path := filepath.Join(dir, rulesFile)
 	return unwrap.LoadRules(path, path)
 }
 
@@ -260,7 +258,7 @@ func decide() error {
 		return fmt.Errorf("usage: shell-unwrap decide claude|codex SETTINGS < items")
 	}
 	host, settings := os.Args[2], os.Args[3]
-	rules, err := unwrap.LoadRules(settings, filepath.Join(filepath.Dir(settings), reasonsFile))
+	rules, err := unwrap.LoadRules(settings, filepath.Join(filepath.Dir(settings), rulesFile))
 	if err != nil {
 		return err
 	}
@@ -297,7 +295,7 @@ func why() error {
 	if len(os.Args) < 4 {
 		return fmt.Errorf("usage: shell-unwrap why SETTINGS CWD < commands")
 	}
-	rules, err := unwrap.LoadRules(os.Args[2], filepath.Join(filepath.Dir(os.Args[2]), reasonsFile))
+	rules, err := unwrap.LoadRules(os.Args[2], filepath.Join(filepath.Dir(os.Args[2]), rulesFile))
 	if err != nil {
 		return err
 	}
