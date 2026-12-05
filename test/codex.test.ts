@@ -42,7 +42,37 @@ function install(rules: object | undefined): string {
 }
 
 beforeAll(() => {
-  installed = install({ commands: { deny: DENY } });
+  installed = install({ commands: { allow: [{ command: "git", subcommand: ["status"] }], deny: DENY } });
+});
+
+describe("codex permission request hook", () => {
+  async function answer(command: string) {
+    const run = Bun.spawn([join(installed, "shell-unwrap"), "codex-permission"], {
+      stdin: new Blob([JSON.stringify({ tool_name: "Bash", tool_input: { command } })]),
+      stdout: "pipe",
+    });
+    const output = await new Response(run.stdout).text();
+    expect(await run.exited).toBe(0);
+    return output ? JSON.parse(output).hookSpecificOutput : undefined;
+  }
+
+  test("approves a command the allow rules cover", async () => {
+    const approved = { hookEventName: "PermissionRequest", decision: { behavior: "allow" } };
+    expect(await answer("git status")).toEqual(approved);
+    expect(await answer("git status --short | git status")).toEqual(approved);
+  });
+
+  test("refuses a denied command with the rule's reason", async () => {
+    expect((await answer("git status && rm x")).decision).toEqual({
+      behavior: "deny",
+      message: "`rm x` is denied by the shell rules: use trash",
+    });
+  });
+
+  test("leaves any other command to Codex's own prompt", async () => {
+    expect(await answer("git status && unknown")).toBeUndefined();
+    expect(await answer("git status $(unknown)")).toBeUndefined();
+  });
 });
 
 async function hook(root: string, event: unknown) {

@@ -107,8 +107,9 @@ func (rule PathRule) pattern(settingsDir, cwd string, loose, resolved bool) *reg
 // deny or ask decides it when the path, as written or resolved, may meet the
 // rule, as written or resolved. Otherwise the file the shell opens, the
 // resolved path, needs an Edit allow to be written, and a Read allow or a
-// working directory to be read.
-func (r Rules) fileVerdict(access Access, path, cwd string) verdict {
+// working directory to be read. what names the access in a message, as
+// "the redirect to".
+func (r Rules) fileVerdict(access Access, path, cwd, what string) verdict {
 	paths := []string{filepath.Clean(path), real(path)}
 	var tools []string
 	if access.Read {
@@ -129,9 +130,9 @@ func (r Rules) fileVerdict(access Access, path, cwd string) verdict {
 					continue
 				}
 				if effect == "deny" {
-					return verdict{"deny", "shell-unwrap: the redirect to " + shown + " `" + path + "` is denied by `" + rule.Tool + "(" + rule.Pattern + ")`"}
+					return verdict{"deny", "shell-unwrap: " + what + " " + shown + " `" + path + "` is denied by `" + rule.Tool + "(" + rule.Pattern + ")`"}
 				}
-				return verdict{"ask", "shell-unwrap: the redirect to " + shown + " `" + path + "` needs approval"}
+				return verdict{"ask", "shell-unwrap: " + what + " " + shown + " `" + path + "` needs approval"}
 			}
 		}
 	}

@@ -6,7 +6,8 @@
 // denying, and Antigravity by blocking the call.
 //
 //	shell-unwrap antigravity|claude|codex      a hook: event on stdin, decision on stdout
-//	shell-unwrap judge                         {"commands", "cwd"} on stdin, {"decision", "reason"} on stdout
+//	shell-unwrap codex-permission              the Codex PermissionRequest hook: approves or refuses where the rules are certain
+//	shell-unwrap judge                         {"commands", "files", "tool", "cwd"} on stdin, {"decision", "reason"} on stdout
 //	shell-unwrap spellings [COMMAND...]        every spelling the guards read in each argument, or each command in a JSON array on stdin
 //	shell-unwrap decide HOST SETTINGS          a host's decision for each {script, cwd} in a JSON array on stdin
 //	shell-unwrap why SETTINGS CWD              each stdin line's decision, its message, and why it is not allowed
@@ -26,22 +27,23 @@ import (
 
 const (
 	rulesFile = "shell-unwrap.json"
-	failed      = "shell-unwrap: the hook failed, so its guards were not checked"
+	failed    = "shell-unwrap: the hook failed, so its guards were not checked"
 )
 
 var hosts = map[string]func() error{
-	"antigravity": antigravity,
-	"claude":      claude,
-	"codex":       codex,
-	"judge":       judge,
-	"spellings":   spellings,
-	"decide":      decide,
-	"why":         why,
+	"antigravity":      antigravity,
+	"claude":           claude,
+	"codex":            codex,
+	"codex-permission": codexPermission,
+	"judge":            judge,
+	"spellings":        spellings,
+	"decide":           decide,
+	"why":              why,
 }
 
 func main() {
 	if len(os.Args) < 2 || hosts[os.Args[1]] == nil {
-		fmt.Fprintln(os.Stderr, "usage: shell-unwrap antigravity|claude|codex|judge|spellings|decide|why")
+		fmt.Fprintln(os.Stderr, "usage: shell-unwrap antigravity|claude|codex|codex-permission|judge|spellings|decide|why")
 		os.Exit(2)
 	}
 	if err := hosts[os.Args[1]](); err != nil {
@@ -154,6 +156,32 @@ func codex() error {
 	return write(map[string]hookOutput{"hookSpecificOutput": {"PreToolUse", unwrap.Decision{Decision: "deny", Reason: reason}}})
 }
 
+// codexPermission is the Codex PermissionRequest hook, which Codex runs when
+// it is about to ask the user, as for a command that must leave its sandbox.
+// It answers for the user where the rules are certain: an allow approves the
+// command and a deny refuses it. Anything else, a failure included, prints
+// nothing, so Codex asks as usual.
+func codexPermission() error {
+	var event hookEvent
+	if err := readEvent(&event); err != nil || event.ToolName != "Bash" || event.ToolInput.Command == nil {
+		return nil
+	}
+	rules, err := besideRules()
+	if err != nil {
+		return nil
+	}
+	decision := rules.Whole(*event.ToolInput.Command, workingDirectory(event.Cwd))
+	behavior := map[string]any{"behavior": decision.Decision}
+	switch decision.Decision {
+	case "deny":
+		behavior["message"] = decision.Reason
+	case "allow":
+	default:
+		return nil
+	}
+	return write(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": behavior}})
+}
+
 // besideRules reads the rules and policy from the `shell-unwrap.json` beside
 // the binary.
 func besideRules() (unwrap.Rules, error) {
@@ -173,37 +201,75 @@ type antigravityVerdict struct {
 }
 
 // antigravity is the Antigravity PreToolUse hook, loaded from
-// `~/.gemini/config/hooks.json`, with the rules beside it. A tool other than
-// `run_command` gets `allow`, which defers to Antigravity's own rules. An
-// error blocks the tool call, so its guards fail closed.
+// `~/.gemini/config/hooks.json`, with the rules beside it. It decides a
+// `run_command` call by the command rules and a file tool's call by the path
+// rules. Any other tool, and a file tool that names no path, gets `allow`,
+// which defers to Antigravity's own rules. An error blocks the tool call, so
+// its guards fail closed.
 func antigravity() error {
 	var event struct {
 		ToolCall struct {
-			Name string `json:"name"`
-			Args struct {
-				CommandLine *string `json:"CommandLine"`
-				Cwd         string  `json:"Cwd"`
-			} `json:"args"`
+			Name string         `json:"name"`
+			Args map[string]any `json:"args"`
 		} `json:"toolCall"`
 		Cwd string `json:"cwd"`
 	}
 	if err := readEvent(&event); err != nil {
 		return err
 	}
+	argument := func(key string) string {
+		text, _ := event.ToolCall.Args[key].(string)
+		return text
+	}
 	verdict := antigravityVerdict{Decision: "allow"}
-	if event.ToolCall.Name == "run_command" && event.ToolCall.Args.CommandLine != nil {
+	decide := func(judge func(rules unwrap.Rules) unwrap.Decision) error {
 		rules, err := besideRules()
 		if err != nil {
 			return err
 		}
-		cwd := event.ToolCall.Args.Cwd
-		if cwd == "" {
-			cwd = workingDirectory(event.Cwd)
-		}
-		decision := rules.AntigravityDecision(*event.ToolCall.Args.CommandLine, cwd)
+		decision := judge(rules)
 		verdict = antigravityVerdict{decision.Decision, decision.Reason}
+		return nil
+	}
+	cwd := workingDirectory(event.Cwd)
+	file, isFile := antigravityFileTools[event.ToolCall.Name]
+	switch {
+	case event.ToolCall.Name == "run_command" && argument("CommandLine") != "":
+		if from := argument("Cwd"); from != "" {
+			cwd = from
+		}
+		if err := decide(func(rules unwrap.Rules) unwrap.Decision {
+			return rules.AntigravityDecision(argument("CommandLine"), cwd)
+		}); err != nil {
+			return err
+		}
+	case isFile && argument(file.path) != "":
+		if err := decide(func(rules unwrap.Rules) unwrap.Decision {
+			return rules.AntigravityFile(argument(file.path), file.write, cwd)
+		}); err != nil {
+			return err
+		}
 	}
 	return write(verdict)
+}
+
+// antigravityFileTools are Antigravity's tools that read or write the file or
+// directory one argument names: the CLI's `read_file`, `write_file` and
+// `edit_file`, and those its hooks reference lists for the App.
+var antigravityFileTools = map[string]struct {
+	path  string
+	write bool
+}{
+	"read_file":                  {"Path", false},
+	"write_file":                 {"Path", true},
+	"edit_file":                  {"Path", true},
+	"view_file":                  {"AbsolutePath", false},
+	"list_dir":                   {"DirectoryPath", false},
+	"find_by_name":               {"SearchDirectory", false},
+	"grep_search":                {"SearchPath", false},
+	"write_to_file":              {"TargetFile", true},
+	"replace_file_content":       {"TargetFile", true},
+	"multi_replace_file_content": {"TargetFile", true},
 }
 
 // judge is the whole command policy of a host with no shell rules of its
@@ -212,10 +278,7 @@ func antigravity() error {
 // rules beside the binary and answers allow, ask or deny; an error leaves the
 // caller to fail closed.
 func judge() error {
-	var request struct {
-		Commands []string `json:"commands"`
-		Cwd      string   `json:"cwd"`
-	}
+	var request unwrap.Request
 	if err := readEvent(&request); err != nil {
 		return err
 	}
@@ -223,7 +286,8 @@ func judge() error {
 	if err != nil {
 		return err
 	}
-	decision := rules.WholeOf(request.Commands, workingDirectory(request.Cwd))
+	request.Cwd = workingDirectory(request.Cwd)
+	decision := rules.Answer(request)
 	return write(antigravityVerdict{decision.Decision, decision.Reason})
 }
 

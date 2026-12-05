@@ -1,10 +1,13 @@
 // @bun
+// src/opencode.ts
+import { isAbsolute, join } from "path";
+
 // src/judge.ts
 import { spawn } from "child_process";
 var BINARY_NAME = process.platform === "win32" ? "shell-unwrap.exe" : "shell-unwrap";
 var TIMEOUT_MS = 1e4;
-var UNAVAILABLE = "shell-unwrap could not run, so the shell rules were not checked";
-function judge(binary, commands, cwd) {
+var UNAVAILABLE = "shell-unwrap could not run, so the rules were not checked";
+function judge(binary, request) {
   const failed = { decision: "deny", reason: UNAVAILABLE };
   return new Promise((resolve) => {
     const child = spawn(binary, ["judge"], { stdio: ["pipe", "pipe", "ignore"], timeout: TIMEOUT_MS });
@@ -19,16 +22,39 @@ function judge(binary, commands, cwd) {
       }
     });
     child.stdin.on("error", () => resolve(failed));
-    child.stdin.end(JSON.stringify({ commands, cwd }));
+    child.stdin.end(JSON.stringify(request));
   });
 }
 
 // src/opencode.ts
 var BINARY = `${import.meta.dir}/../${BINARY_NAME}`;
-async function review(event, binary = BINARY) {
-  if (event.action !== "shell" || event.effect === "deny")
+var WRITES = { read: false, edit: true, external_directory: false };
+var ELSEWHERE = /^[^/\\:]{2,}:[/~]/;
+function file(resource, directory) {
+  if (resource === "*" || ELSEWHERE.test(resource))
     return;
-  const verdict = await judge(binary, event.resources);
+  return isAbsolute(resource) ? resource : join(directory, resource);
+}
+async function review(event, binary = BINARY, directory = process.cwd()) {
+  if (event.effect === "deny")
+    return;
+  if (event.action === "shell") {
+    const verdict = await judge(binary, { commands: event.resources });
+    event.effect = verdict.decision;
+    if (verdict.decision === "deny" && verdict.reason)
+      event.message = verdict.reason;
+    return;
+  }
+  const write = WRITES[event.action];
+  if (write === undefined)
+    return;
+  const paths = event.resources.map((resource) => file(resource, directory));
+  if (paths.length === 0 || paths.includes(undefined))
+    return;
+  const files = paths.map((path) => ({ path, write }));
+  const verdict = await judge(binary, { files, cwd: directory });
+  if (verdict.decision === "ask")
+    return;
   event.effect = verdict.decision;
   if (verdict.decision === "deny" && verdict.reason)
     event.message = verdict.reason;
@@ -36,7 +62,7 @@ async function review(event, binary = BINARY) {
 var plugin = {
   id: "shell-unwrap",
   async setup(ctx) {
-    await ctx.permission.hook("evaluate", (event) => review(event));
+    await ctx.permission.hook("evaluate", (event) => review(event, BINARY, ctx.location.directory));
   }
 };
 var opencode_default = plugin;

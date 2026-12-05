@@ -148,7 +148,7 @@ func (r Rules) access(access Access, dir, cwd string) verdict {
 		}
 		path = filepath.Join(dir, path)
 	}
-	return r.fileVerdict(access, path, cwd)
+	return r.fileVerdict(access, path, cwd, "the redirect to")
 }
 
 // cd is the verdict for a `cd`: allowed when it moves to a known directory
@@ -222,6 +222,28 @@ func (r Rules) AntigravityDecision(script, cwd string) Decision {
 		return Decision{Decision: "ask", Reason: why}
 	}
 	return Decision{Decision: antigravityDecisions[decision.Decision], Reason: decision.Reason}
+}
+
+// AntigravityFile is Antigravity's decision for a tool that reads or writes
+// path, a relative one from cwd, by the Read and Edit rules. A deny blocks. An
+// ask rule gets `force_ask`. An allow gets `auto_approve`, which still yields
+// to the user's own deny and ask rules. A path no rule decides gets `ask`,
+// which an "always allow" grant still passes.
+func (r Rules) AntigravityFile(path string, write bool, cwd string) Decision {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		path = real(path)
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cwd, path)
+	}
+	result := r.fileVerdict(Access{Path: path, Read: !write, Write: write}, path, cwd, "the tool call to")
+	switch result.decision {
+	case "":
+		return Decision{Decision: "ask", Reason: "shell-unwrap: " + result.message}
+	case "ask":
+		return Decision{Decision: "force_ask", Reason: result.message}
+	}
+	return Decision{Decision: antigravityDecisions[result.decision], Reason: result.message}
 }
 
 // decideWithReason is Decide, with the reason a command it leaves to the

@@ -3,9 +3,10 @@
 // rules, as coding-agent-sync installs it.
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { judge } from "../src/judge.ts";
 import { type Evaluation, review } from "../src/opencode.ts";
 import { gate } from "../src/pi.ts";
 
@@ -34,6 +35,51 @@ let unprompted: string;
 beforeAll(() => {
   binary = install(POLICY);
   unprompted = install({ ...POLICY, prompts: "deny" });
+});
+
+describe("judge on files and web tools", () => {
+  // The Claude permission set coding-agent-sync writes for a host with no
+  // Claude settings.
+  const permissions = {
+    allow: ["Read(**)", "Edit(**)", "WebFetch(*)"],
+    ask: ["WebSearch(*)", "Edit(**/*.lock)"],
+    deny: ["Read(//**/.env)", "Edit(//**/.env)", "WebFetch(*)"],
+  };
+  let filed: string;
+  let cwd: string;
+
+  beforeAll(() => {
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), "shell-unwrap-files-")));
+    filed = join(cwd, "shell-unwrap");
+    cpSync(join(DIST, "shell-unwrap"), filed);
+    writeFileSync(join(cwd, "shell-unwrap.json"), JSON.stringify({ commands: COMMANDS, permissions }));
+  });
+
+  test.each([
+    [{ files: [{ path: "src/a.txt", write: false }] }, "allow"],
+    [{ files: [{ path: "src/a.txt", write: true }] }, "allow"],
+    [{ files: [{ path: "bun.lock", write: true }] }, "ask"],
+    [{ files: [{ path: "nested/.env", write: false }] }, "deny"],
+    // Outside the working directory no rule allows the write.
+    [{ files: [{ path: "/etc/hosts", write: true }] }, "ask"],
+    [{ files: [{ path: "/etc/hosts", write: false }] }, "ask"],
+    // The strictest file decides.
+    [
+      {
+        files: [
+          { path: "a.txt", write: false },
+          { path: ".env", write: false },
+        ],
+      },
+      "deny",
+    ],
+    // The strictest effect that names a web tool decides it.
+    [{ tool: "webfetch" }, "deny"],
+    [{ tool: "websearch" }, "ask"],
+    [{ commands: ["git status"], files: [{ path: ".env", write: true }] }, "deny"],
+  ] as const)("judges %j as %s", async (request, expected) => {
+    expect((await judge(filed, { ...request, cwd })).decision).toBe(expected);
+  });
 });
 
 describe("opencode plugin", () => {
@@ -78,7 +124,8 @@ describe("opencode plugin", () => {
 
   test("OpenCode's own deny and other actions stand", async () => {
     expect(await judged(["git status"], "deny")).toEqual({ action: "shell", resources: ["git status"], effect: "deny" });
-    expect((await judged(["rm x"], "allow", "read")).effect).toBe("allow");
+    expect((await judged(["rm x"], "ask", "webfetch")).effect).toBe("ask");
+    expect((await judged(["rm x"], "allow", "github_get_me")).effect).toBe("allow");
   });
 
   test("the prompts policy denies what would ask", async () => {
@@ -89,10 +136,78 @@ describe("opencode plugin", () => {
   test("denies when the binary cannot run", async () => {
     const event = await judged(["git status"], "ask", "shell", join(DIST, "missing"));
     expect(event).toMatchObject({ effect: "deny", message: expect.stringContaining("could not run") });
+    const read = await judged(["a.txt"], "ask", "read", join(DIST, "missing"));
+    expect(read).toMatchObject({ effect: "deny", message: expect.stringContaining("could not run") });
+  });
+
+  describe("file actions", () => {
+    // A session directory with the Claude permission set coding-agent-sync
+    // writes beside the binary; `extra` is an allowed directory outside it.
+    let filed: string;
+    let session: string;
+    let extra: string;
+
+    beforeAll(() => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "shell-unwrap-opencode-")));
+      session = join(root, "session");
+      extra = join(root, "extra");
+      for (const directory of [session, extra]) mkdirSync(directory);
+      const permissions = {
+        allow: ["Read(**)", "Edit(**)", `Edit(/${extra}/**)`],
+        ask: ["Edit(**/*.lock)"],
+        deny: ["Read(//**/.env)", "Edit(//**/.env)"],
+        additionalDirectories: [extra],
+      };
+      filed = join(root, "shell-unwrap");
+      cpSync(join(DIST, "shell-unwrap"), filed);
+      writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ commands: COMMANDS, permissions }));
+    });
+
+    async function filedEffect(action: string, resource: string, effect: Evaluation["effect"] = "ask") {
+      const event: Evaluation = { action, resources: [resource.replaceAll("{extra}", extra)], effect };
+      await review(event, filed, session);
+      return event;
+    }
+
+    // OpenCode names a file inside the session directory relative to it, and
+    // an external directory as `<directory>/*`.
+    test.each([
+      ["read", "src/a.txt", "allow"],
+      ["read", "./src/a.txt", "allow"],
+      ["edit", "src/a.txt", "allow"],
+      ["read", "nested/.env", "deny"],
+      ["edit", ".env", "deny"],
+      ["read", "{extra}/.env", "deny"],
+      ["edit", "{extra}/a.txt", "allow"],
+      ["external_directory", "{extra}/*", "allow"],
+      // What the path rules ask for or do not decide stays with OpenCode.
+      ["edit", "bun.lock", "ask"],
+      ["edit", "/etc/hosts", "ask"],
+      ["external_directory", "/etc/*", "ask"],
+      // A path on another machine and an unanalyzed command's `*` are not judged.
+      ["read", "gpu:/work/.env", "ask"],
+      ["external_directory", "*", "ask"],
+    ] as const)("%s of %s is %s", async (action, resource, expected) => {
+      expect((await filedEffect(action, resource)).effect).toBe(expected);
+    });
+
+    test("an allow OpenCode already gave stands where the path rules only ask", async () => {
+      expect((await filedEffect("edit", "/etc/hosts", "allow")).effect).toBe("allow");
+      expect((await filedEffect("edit", "bun.lock", "allow")).effect).toBe("allow");
+    });
+
+    test("a deny overrides an allow OpenCode gave, with the rule", async () => {
+      expect(await filedEffect("read", ".env", "allow")).toMatchObject({
+        effect: "deny",
+        message: expect.stringContaining("Read(//**/.env)"),
+      });
+    });
   });
 });
 
 describe("pi extension", () => {
+  const SESSION_ANSWER = "Yes, for this session";
+
   function session(answers: (string | undefined)[], hasUI = true, from = binary) {
     const asked: string[] = [];
     const handler = gate(from);
@@ -141,6 +256,68 @@ describe("pi extension", () => {
   test("leaves other tools alone", async () => {
     const handler = gate(binary);
     const context = { hasUI: false, cwd: tmpdir(), ui: { select: async () => undefined } };
-    expect(await handler({ toolName: "read", input: { command: "rm x" } }, context)).toBeUndefined();
+    expect(await handler({ toolName: "mcp__docs__search", input: { path: ".env" } }, context)).toBeUndefined();
+  });
+
+  describe("file tools", () => {
+    let project: string;
+    let filed: string;
+
+    beforeAll(() => {
+      project = realpathSync(mkdtempSync(join(tmpdir(), "shell-unwrap-pi-files-")));
+      const root = mkdtempSync(join(tmpdir(), "shell-unwrap-pi-"));
+      cpSync(DIST, root, { recursive: true });
+      const permissions = { allow: ["Read(**)", "Edit(**)"], deny: ["Read(//**/.env)", "Edit(//**/.env)"] };
+      writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ commands: COMMANDS, permissions }));
+      filed = join(root, "shell-unwrap");
+    });
+
+    function files(answers: (string | undefined)[], hasUI = true) {
+      const asked: string[] = [];
+      const handler = gate(filed);
+      const ui = {
+        select: async (title: string) => {
+          asked.push(title);
+          return answers.shift();
+        },
+      };
+      const run = (toolName: string, input: object) => handler({ toolName, input }, { hasUI, cwd: project, ui });
+      return { run, asked };
+    }
+
+    // A read rule gates every tool that reads, and an edit rule both tools
+    // that write. A search with no path reads the working directory.
+    test.each([
+      ["read", { path: "src/a.ts" }, true],
+      ["read", { path: "@src/a.ts" }, true],
+      ["read", { file_path: "src/a.ts" }, true],
+      ["grep", { pattern: "x" }, true],
+      ["find", { pattern: "*.ts", path: "src" }, true],
+      ["ls", {}, true],
+      ["edit", { path: "src/a.ts" }, true],
+      ["write", { path: "src/new.ts" }, true],
+      ["read", { path: "config/.env" }, false],
+      ["grep", { pattern: "KEY", path: ".env" }, false],
+      ["write", { path: "@.env" }, false],
+    ] as const)("%s %j runs unasked: %p", async (tool, input, runs) => {
+      const { run, asked } = files([]);
+      const blocked = await run(tool, input);
+      expect(blocked === undefined).toBe(runs);
+      if (!runs) expect(blocked?.reason).toContain("is denied by");
+      expect(asked).toEqual([]);
+    });
+
+    test("asks for a file outside the working directory, once per session when approved for it", async () => {
+      const { run, asked } = files([SESSION_ANSWER, "No"]);
+      expect(await run("read", { path: "/etc/hosts" })).toBeUndefined();
+      expect(await run("read", { path: "/etc/hosts" })).toBeUndefined();
+      expect(await run("write", { path: "/etc/hosts" })).toEqual({ block: true, reason: "Blocked by the user" });
+      expect(asked).toHaveLength(2);
+      expect(asked[0]).toContain("read /etc/hosts");
+    });
+
+    test("blocks an ask without a UI", async () => {
+      expect((await files([], false).run("write", { path: "/etc/hosts" }))?.reason).toContain("no UI to ask in");
+    });
   });
 });

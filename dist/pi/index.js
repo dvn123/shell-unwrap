@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 var BINARY_NAME = process.platform === "win32" ? "shell-unwrap.exe" : "shell-unwrap";
 var TIMEOUT_MS = 1e4;
-var UNAVAILABLE = "shell-unwrap could not run, so the shell rules were not checked";
-function judge(binary, commands, cwd) {
+var UNAVAILABLE = "shell-unwrap could not run, so the rules were not checked";
+function judge(binary, request) {
   const failed = { decision: "deny", reason: UNAVAILABLE };
   return new Promise((resolve) => {
     const child = spawn(binary, ["judge"], { stdio: ["pipe", "pipe", "ignore"], timeout: TIMEOUT_MS });
@@ -22,7 +22,7 @@ function judge(binary, commands, cwd) {
       }
     });
     child.stdin.on("error", () => resolve(failed));
-    child.stdin.end(JSON.stringify({ commands, cwd }));
+    child.stdin.end(JSON.stringify(request));
   });
 }
 
@@ -30,15 +30,35 @@ function judge(binary, commands, cwd) {
 var BINARY = join(dirname(fileURLToPath(import.meta.url)), BINARY_NAME);
 var ONCE = "Yes";
 var SESSION = "Yes, for this session";
+var FILE_TOOLS = {
+  read: false,
+  grep: false,
+  find: false,
+  ls: false,
+  edit: true,
+  write: true
+};
+function question(event, cwd) {
+  const { command, path, file_path } = event.input;
+  if (event.toolName === "bash") {
+    return typeof command === "string" ? { request: { commands: [command], cwd }, shown: command } : undefined;
+  }
+  const write = FILE_TOOLS[event.toolName];
+  if (write === undefined)
+    return;
+  const named = typeof path === "string" && path ? path : typeof file_path === "string" && file_path ? file_path : ".";
+  const file = named.startsWith("@") ? named.slice(1) : named;
+  return { request: { files: [{ path: file, write }], cwd }, shown: `${event.toolName} ${file}` };
+}
 function gate(binary = BINARY) {
   const approved = new Set;
   return async (event, ctx) => {
-    const command = event.input.command;
-    if (event.toolName !== "bash" || typeof command !== "string")
+    const asked = question(event, ctx.cwd);
+    if (!asked)
       return;
-    const verdict = await judge(binary, [command], ctx.cwd);
-    const reason = verdict.reason ?? "shell-unwrap: the command needs approval";
-    if (verdict.decision === "allow" || verdict.decision === "ask" && approved.has(command))
+    const verdict = await judge(binary, asked.request);
+    const reason = verdict.reason ?? "shell-unwrap: the tool call needs approval";
+    if (verdict.decision === "allow" || verdict.decision === "ask" && approved.has(asked.shown))
       return;
     if (verdict.decision === "deny")
       return { block: true, reason };
@@ -46,11 +66,11 @@ function gate(binary = BINARY) {
       return { block: true, reason: `${reason}; there is no UI to ask in` };
     const choice = await ctx.ui.select(`${reason}
 
-  ${command}
+  ${asked.shown}
 
 Run it?`, [ONCE, SESSION, "No"]);
     if (choice === SESSION)
-      approved.add(command);
+      approved.add(asked.shown);
     return choice === ONCE || choice === SESSION ? undefined : { block: true, reason: "Blocked by the user" };
   };
 }

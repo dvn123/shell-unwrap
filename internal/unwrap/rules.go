@@ -27,6 +27,9 @@ type Rules struct {
 	// directory, which anchors a rule written `/path`.
 	Paths []PathRule
 	Root  string
+	// Tools is the decision for each web tool ("webfetch", "websearch") a
+	// WebFetch or WebSearch rule names.
+	Tools map[string]string
 	// Policy is what the rules leave to judgement.
 	Policy Policy
 }
@@ -179,8 +182,21 @@ func BuildRules(permissions Permissions, commands Commands, policy Policy) Rules
 	for _, name := range commands.SecretNames {
 		deny.add("*"+name+"*", "")
 	}
+	// The strictest effect that names a web tool decides it.
+	tools := map[string]string{}
+	for _, listed := range []struct {
+		effect  string
+		entries []string
+	}{{"allow", permissions.Allow}, {"ask", permissions.Ask}, {"deny", permissions.Deny}} {
+		for name, entry := range map[string]string{"webfetch": "WebFetch(*)", "websearch": "WebSearch(*)"} {
+			if slices.Contains(listed.entries, entry) {
+				tools[name] = listed.effect
+			}
+		}
+	}
 	paths := append(pathRules("allow", permissions.Allow), pathRules("ask", permissions.Ask)...)
 	return Rules{
+		Tools:       tools,
 		Allow:       allow,
 		Ask:         guards(commands.Ask, policy),
 		Deny:        deny,

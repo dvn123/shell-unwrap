@@ -99,10 +99,23 @@ closed.
 #### Antigravity
 
 The hook is a `PreToolUse` command in `~/.gemini/config/hooks.json`, and the
-binary sits beside it. It judges a `run_command` call and answers `allow`,
-`ask` or `deny` in Antigravity's own spelling. Any other tool gets `allow`,
-which defers to Antigravity's own rules. An error blocks the call, so its
-guards fail closed.
+binary sits beside it. It judges a `run_command` call by the command rules
+and answers `allow`, `ask` or `deny` in Antigravity's own spelling.
+
+It judges a file tool's call by the Read and Edit rules, globs included, which
+Antigravity's own file rules cannot hold. The tools and the argument that
+names the path are the CLI's `read_file`, `write_file` and `edit_file`
+(`Path`), and the App's `view_file` (`AbsolutePath`), `list_dir`
+(`DirectoryPath`), `find_by_name` (`SearchDirectory`), `grep_search`
+(`SearchPath`), and `write_to_file`, `replace_file_content` and
+`multi_replace_file_content` (`TargetFile`). A relative path is read from the
+event's `cwd`. An allow is `auto_approve`, which still yields to the user's
+own deny and ask rules; an ask rule is `force_ask`; a path no rule decides is
+`ask`, which an "always allow" grant still passes.
+
+Any other tool, and a file tool that names no path, gets `allow`, which defers
+to Antigravity's own rules. An error blocks the call, so its guards fail
+closed.
 
 #### OpenCode
 
@@ -115,6 +128,18 @@ other native shell rule of an agent or session is replaced by the binary's
 decision. The plugin denies the command when the binary cannot run. With the
 policy's `prompts` set to `deny`, a shell command that would still ask is
 denied instead, naming what needs approval.
+
+`opencode.json` also holds `read * ask` and `edit * ask`, and the plugin
+answers every `read`, `edit` and `external_directory` evaluation with the
+decision of the path rules for its files. OpenCode names a file inside the
+session directory by its relative path, which the plugin resolves against
+that directory, and an external directory as `<directory>/*`, which the plugin
+reads as a file in it. An allow or a deny decides the evaluation. An ask
+leaves OpenCode's own effect, so a later rule of an agent or session, or an
+approval the user saved, still allows what the path rules do not decide. A
+path on another machine (`name:/path`) and the `*` OpenCode asks for a command
+it cannot analyze are not judged. The plugin denies the file action when the
+binary cannot run.
 
 ### Claude Code
 
@@ -271,13 +296,16 @@ the user trusts it in `/hooks`.
 
 The extension, `dist/pi/index.js`, sits in
 `~/.pi/agent/extensions/shell-unwrap/` beside the binary and its
-`shell-unwrap.json`. pi-permission-system's `bash` map is always
-`{"*": "allow"}`, so the extension decides every `bash` call with
-`shell-unwrap judge`. An allow runs the command. A deny blocks it with the
+`shell-unwrap.json`. Pi has no permission system of its own, so the extension
+decides every `bash` call and every call of a built-in file tool with
+`shell-unwrap judge`: a command by the command rules, and a file by the Read
+and Edit rules of the `permissions` object. `read`, `grep`, `find` and `ls`
+read the path they name, or the working directory when they name none; `edit`
+and `write` write it. An allow runs the call. A deny blocks it with the
 reason. An ask prompts the user with "Yes / Yes, for this session / No"; a
-session approval covers that exact command. Without a UI an ask blocks. The
-extension blocks the call when the binary cannot run. If the extension fails to
-load, Pi's `bash` is not gated.
+session approval covers that exact call. Without a UI an ask blocks. The
+extension blocks the call when the binary cannot run. Any other tool is left
+to Pi. If the extension fails to load, nothing is gated.
 
 ## Rules
 
@@ -340,7 +368,8 @@ the hook judges it as a Bash command:
 
 For OpenCode, copy `dist/opencode/shell-unwrap.js` into
 `~/.config/opencode/plugins/`, `dist/hook/shell-unwrap` into
-`~/.config/opencode/`, and add `shell * ask` to its shell rules.
+`~/.config/opencode/`, and add `shell * ask`, `read * ask` and `edit * ask`
+to its rules.
 
 ## Develop
 

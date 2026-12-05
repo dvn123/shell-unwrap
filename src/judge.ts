@@ -1,5 +1,5 @@
 /**
- * Asks the `shell-unwrap` binary for the whole decision on shell commands:
+ * Asks the `shell-unwrap` binary for the whole decision on a tool call:
  * its `judge` host reads the rules in the `shell-unwrap.json` beside it.
  */
 
@@ -14,10 +14,18 @@ export interface Verdict {
 export const BINARY_NAME = process.platform === "win32" ? "shell-unwrap.exe" : "shell-unwrap";
 
 const TIMEOUT_MS = 10_000;
-const UNAVAILABLE = "shell-unwrap could not run, so the shell rules were not checked";
+const UNAVAILABLE = "shell-unwrap could not run, so the rules were not checked";
 
-/** The binary's verdict for the commands; a deny when it cannot run, so the rules fail closed. */
-export function judge(binary: string, commands: readonly string[], cwd?: string): Promise<Verdict> {
+/** What a host asks about one tool call; see the `judge` host of the binary. */
+export interface Request {
+  readonly commands?: readonly string[];
+  readonly files?: readonly { readonly path: string; readonly write: boolean }[];
+  readonly tool?: "webfetch" | "websearch";
+  readonly cwd?: string;
+}
+
+/** The binary's verdict for the request; a deny when it cannot run, so the rules fail closed. */
+export function judge(binary: string, request: Request): Promise<Verdict> {
   const failed: Verdict = { decision: "deny", reason: UNAVAILABLE };
   return new Promise((resolve) => {
     const child = spawn(binary, ["judge"], { stdio: ["pipe", "pipe", "ignore"], timeout: TIMEOUT_MS });
@@ -32,6 +40,6 @@ export function judge(binary: string, commands: readonly string[], cwd?: string)
       }
     });
     child.stdin.on("error", () => resolve(failed));
-    child.stdin.end(JSON.stringify({ commands, cwd }));
+    child.stdin.end(JSON.stringify(request));
   });
 }
