@@ -88,6 +88,11 @@ zsh	TMPPREFIX=/tmp/x; ls	abstain	assignment to TMPPREFIX
 zsh	echo =ls	allow	
 constant	ls $HOME	allow	
 constant	cd $HOME && ls	abstain	cd outside the working directories
+# A rule's `~/` word is the home directory, however the command spells it.
+home	~/bin/tool status	allow	
+home	$HOME/bin/tool status	allow	
+home	"$HOME"/bin/tool status	allow	
+home	~/bin/other status	abstain	
 # A loop over literal words binds its variable to each in turn; a name
 # another loop or `read` sets stays any text.
 loop	for f in a b; do rg -n x $f; done	allow	

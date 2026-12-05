@@ -29,6 +29,10 @@
         "command": "test"
       },
       {
+        "command": "~/bin/tool",
+        "subcommand": ["status"]
+      },
+      {
         "command": "jq",
         "subcommand": ["-r"]
       },

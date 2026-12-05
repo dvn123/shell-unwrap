@@ -246,6 +246,19 @@ func (r Rules) AntigravityFile(path string, write bool, cwd string) Decision {
 	return Decision{Decision: antigravityDecisions[result.decision], Reason: result.message}
 }
 
+// AntigravitySearch is Antigravity's decision for its web search tool, which
+// its own rules cannot name, by the web search rule. A deny blocks and an ask
+// gets `force_ask`. Anything else is left to Antigravity, which allows it.
+func (r Rules) AntigravitySearch() Decision {
+	switch r.Tools["websearch"] {
+	case "deny":
+		return Decision{Decision: "deny", Reason: "shell-unwrap: the rules deny web search"}
+	case "ask":
+		return Decision{Decision: "force_ask", Reason: "shell-unwrap: the rules ask before a web search"}
+	}
+	return Decision{Decision: "allow"}
+}
+
 // decideWithReason is Decide, with the reason a command it leaves to the
 // host is not allowed.
 func (r Rules) decideWithReason(script, cwd string) (*Decision, string) {

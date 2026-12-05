@@ -90,8 +90,21 @@ describe("antigravity hook", () => {
     expect((await hook(call("run_command", { CommandLine: "unknown" }))).verdict.decision).toBe("ask");
   });
 
+  test.each([
+    // Antigravity's own rules have no action for web search.
+    ["deny", "deny"],
+    ["ask", "force_ask"],
+    ["allow", "allow"],
+  ] as const)("a web search under a %s rule gets %s", async (effect, expected) => {
+    const root = mkdtempSync(join(tmpdir(), "shell-unwrap-antigravity-web-"));
+    cpSync(join(DIST, "shell-unwrap"), join(root, "shell-unwrap"));
+    writeFileSync(join(root, "shell-unwrap.json"), JSON.stringify({ permissions: { [effect]: ["WebSearch(*)"] } }));
+    expect((await hook(call("search_web", { query: "x" }), root)).verdict.decision).toBe(expected);
+  });
+
   test("any other tool, and a file tool that names no path, is left to Antigravity", async () => {
     expect((await hook(call("search_web", { query: ".env" }))).verdict).toEqual({ decision: "allow" });
+    expect((await hook(call("invoke_subagent", { Prompt: "x" }))).verdict).toEqual({ decision: "allow" });
     expect((await hook(call("grep_search", { Query: "x" }))).verdict).toEqual({ decision: "allow" });
   });
 

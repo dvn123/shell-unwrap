@@ -73,10 +73,51 @@ type Commands struct {
 // anyOptions is the hole for any options before a guard's subcommand.
 var anyOptions = []string{"-"}
 
-// patterns are the globs a rule stands for behind prefix: its head, bare and
-// with each of options before the subcommand, then each tail right after the
-// head or after other words, then each text.
+// spellings are the rule as written and, when a word of it starts `~/`, with
+// each such word as the absolute path zsh runs it as. A home directory a
+// pattern cannot hold as one word gets no second spelling.
+func (rule CommandRule) spellings() []CommandRule {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.ContainsAny(home, " \t*?[") {
+		return []CommandRule{rule}
+	}
+	expanded := false
+	absolute := func(words []string) []string {
+		found := make([]string, len(words))
+		for i, word := range words {
+			found[i] = word
+			if rest, ok := strings.CutPrefix(word, "~/"); ok {
+				found[i], expanded = home+"/"+rest, true
+			}
+		}
+		return found
+	}
+	twin := rule
+	twin.Command = absolute([]string{rule.Command})[0]
+	twin.Subcommand = absolute(rule.Subcommand)
+	twin.Tail = make([][]string, len(rule.Tail))
+	for i, tail := range rule.Tail {
+		twin.Tail[i] = absolute(tail)
+	}
+	if !expanded {
+		return []CommandRule{rule}
+	}
+	return []CommandRule{rule, twin}
+}
+
+// patterns are the globs each spelling of a rule stands for behind prefix.
 func (rule CommandRule) patterns(options []string, prefix string) []string {
+	var found []string
+	for _, spelling := range rule.spellings() {
+		found = append(found, spelling.globs(options, prefix)...)
+	}
+	return found
+}
+
+// globs are the rule's head, bare and with each of options before the
+// subcommand, then each tail right after the head or after other words, then
+// each text.
+func (rule CommandRule) globs(options []string, prefix string) []string {
 	// A `~/` program is also typed `$HOME/`.
 	programs := []string{rule.Command}
 	if rest, ok := strings.CutPrefix(rule.Command, "~/"); ok {

@@ -113,6 +113,10 @@ event's `cwd`. An allow is `auto_approve`, which still yields to the user's
 own deny and ask rules; an ask rule is `force_ask`; a path no rule decides is
 `ask`, which an "always allow" grant still passes.
 
+It judges a `search_web` call by the `WebSearch(*)` rule, because Antigravity
+has no permission action for web search: a deny blocks and an ask is
+`force_ask`.
+
 Any other tool, and a file tool that names no path, gets `allow`, which defers
 to Antigravity's own rules. An error blocks the call, so its guards fail
 closed.
@@ -333,7 +337,9 @@ A rule names a program and the words that follow it. `tail` narrows it to
 word sequences right after those or after other words, `text` to literal text
 anywhere after them, and `exact` admits nothing after them. An ask or deny
 with a subcommand also matches any options before it; an allow only the
-program's `options`. A `~/` program is also read as `$HOME/`. An ask or deny
+program's `options`. A word of the program, subcommand or tail that starts
+`~/` names the home directory, however the command spells that path (`~/`,
+`$HOME/`, or absolute). An ask or deny
 also stands behind each policy wrapper the peel does not see through, right
 before the command and with the wrapper's arguments between. `secret_names`
 are denied wherever a command names them, and `"unmatched": "allow"` allows

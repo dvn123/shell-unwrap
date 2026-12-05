@@ -202,8 +202,9 @@ type antigravityVerdict struct {
 
 // antigravity is the Antigravity PreToolUse hook, loaded from
 // `~/.gemini/config/hooks.json`, with the rules beside it. It decides a
-// `run_command` call by the command rules and a file tool's call by the path
-// rules. Any other tool, and a file tool that names no path, gets `allow`,
+// `run_command` call by the command rules, a file tool's call by the path
+// rules, and a `search_web` call by the web search rule. Any other tool, and a
+// file tool that names no path, gets `allow`,
 // which defers to Antigravity's own rules. An error blocks the tool call, so
 // its guards fail closed.
 func antigravity() error {
@@ -247,6 +248,10 @@ func antigravity() error {
 		if err := decide(func(rules unwrap.Rules) unwrap.Decision {
 			return rules.AntigravityFile(argument(file.path), file.write, cwd)
 		}); err != nil {
+			return err
+		}
+	case event.ToolCall.Name == "search_web":
+		if err := decide(unwrap.Rules.AntigravitySearch); err != nil {
 			return err
 		}
 	}
