@@ -123,7 +123,11 @@ describe("opencode plugin", () => {
   });
 
   test("OpenCode's own deny and other actions stand", async () => {
-    expect(await judged(["git status"], "deny")).toEqual({ action: "shell", resources: ["git status"], effect: "deny" });
+    expect(await judged(["git status"], "deny")).toEqual({
+      action: "shell",
+      resources: ["git status"],
+      effect: "deny",
+    });
     expect((await judged(["rm x"], "ask", "webfetch")).effect).toBe("ask");
     expect((await judged(["rm x"], "allow", "github_get_me")).effect).toBe("allow");
   });
@@ -131,6 +135,24 @@ describe("opencode plugin", () => {
   test("the prompts policy denies what would ask", async () => {
     expect((await judged(["unknown"], "ask", "shell", unprompted)).effect).toBe("deny");
     expect((await judged(["git status"], "ask", "shell", unprompted)).effect).toBe("allow");
+  });
+
+  test("judges the full script from execute.before when it uniquely matches scanned resources", async () => {
+    // OpenCode's scanner drops the leading variable assignment; judging only the
+    // scanned resource asks (`bq cp` may match), while full-script judging unrolls it.
+    const script = 'SUB=ls; bq "$SUB"';
+    const scannedOnly: Evaluation = { action: "shell", resources: ['bq "$SUB"'], effect: "ask" };
+    await review(scannedOnly, binary, tmpdir());
+    expect(scannedOnly.effect).toBe("ask");
+
+    const withRaw: Evaluation = { action: "shell", resources: ['bq "$SUB"'], effect: "ask" };
+    await review(withRaw, binary, tmpdir(), [{ command: script }]);
+    expect(withRaw.effect).toBe("allow");
+
+    // Ambiguous concurrent calls fall back safely to the scanned resources.
+    const ambiguous: Evaluation = { action: "shell", resources: ['bq "$SUB"'], effect: "ask" };
+    await review(ambiguous, binary, tmpdir(), [{ command: script }, { command: 'SUB=cp; bq "$SUB"' }]);
+    expect(ambiguous.effect).toBe("ask");
   });
 
   test("denies when the binary cannot run", async () => {

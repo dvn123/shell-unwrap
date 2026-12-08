@@ -51,14 +51,49 @@ function file(resource: string, directory: string): string | undefined {
   return isAbsolute(resource) ? resource : join(directory, resource);
 }
 
+export interface ShellCall {
+  readonly command: string;
+  readonly workdir?: string;
+}
+
+/** Normalizes whitespace so OpenCode's scanned resources match the raw script they came from. */
+function normalize(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Finds the unique active raw shell call that produced `resources`, or undefined
+ * when none or more than one matches (falling back to judging `resources` directly).
+ */
+export function matchPending(resources: readonly string[], pending: readonly ShellCall[]): ShellCall | undefined {
+  if (resources.length === 0 || pending.length === 0) return undefined;
+  const normalizedResources = resources.map(normalize).filter(Boolean);
+  if (normalizedResources.length === 0) return undefined;
+  const matches = pending.filter((call) => {
+    const norm = normalize(call.command);
+    return normalizedResources.every((r) => norm.includes(r));
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /**
  * Judges one evaluation in place, for a session in `directory`; it denies
- * when the binary cannot run.
+ * when the binary cannot run. When `pending` holds the unique active raw shell
+ * script from `tool.execute.before`, judges the full script (preserving loop
+ * and variable bindings) in its working directory.
  */
-export async function review(event: Evaluation, binary = BINARY, directory = process.cwd()): Promise<void> {
+export async function review(
+  event: Evaluation,
+  binary = BINARY,
+  directory = process.cwd(),
+  pending: readonly ShellCall[] = [],
+): Promise<void> {
   if (event.effect === "deny") return;
   if (event.action === "shell") {
-    const verdict = await judge(binary, { commands: event.resources });
+    const matched = matchPending(event.resources, pending);
+    const commands = matched ? [matched.command] : event.resources;
+    const cwd = matched?.workdir ?? directory;
+    const verdict = await judge(binary, { commands, cwd });
     event.effect = verdict.decision;
     if (verdict.decision === "deny" && verdict.reason) event.message = verdict.reason;
     return;
@@ -74,10 +109,39 @@ export async function review(event: Evaluation, binary = BINARY, directory = pro
   if (verdict.decision === "deny" && verdict.reason) event.message = verdict.reason;
 }
 
+const SHELL_TOOLS = new Set(["shell", "bash"]);
+
 const plugin: Plugin.Plugin = {
   id: "shell-unwrap",
   async setup(ctx) {
-    await ctx.permission.hook("evaluate", (event) => review(event, BINARY, ctx.location.directory));
+    const pending: ShellCall[] = [];
+    const byCall = new Map<unknown, ShellCall>();
+    const tool = (
+      ctx as { tool?: { hook: (name: string, fn: (event: Record<string, unknown>) => void) => Promise<void> } }
+    ).tool;
+    if (tool?.hook) {
+      await tool.hook("execute.before", (event) => {
+        if (!SHELL_TOOLS.has(String(event.tool ?? ""))) return;
+        const input = event.input as { command?: unknown; workdir?: unknown } | undefined;
+        if (typeof input?.command !== "string") return;
+        const entry: ShellCall = {
+          command: input.command,
+          workdir: typeof input.workdir === "string" && input.workdir !== "" ? input.workdir : undefined,
+        };
+        pending.push(entry);
+        const key = event.callID ?? event.callId ?? event.id ?? entry;
+        byCall.set(key, entry);
+      });
+      await tool.hook("execute.after", (event) => {
+        const key = event.callID ?? event.callId ?? event.id;
+        const entry = key !== undefined ? byCall.get(key) : pending[0];
+        if (!entry) return;
+        if (key !== undefined) byCall.delete(key);
+        const idx = pending.indexOf(entry);
+        if (idx !== -1) pending.splice(idx, 1);
+      });
+    }
+    await ctx.permission.hook("evaluate", (event) => review(event, BINARY, ctx.location.directory, pending));
   },
 };
 

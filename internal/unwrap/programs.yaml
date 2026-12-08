@@ -60,19 +60,13 @@ nohup: {runs: {}}
 setsid: {runs: {}}
 stdbuf: {values: [-e, -i, -o, --error, --input, --output], runs: {}}
 sudo:
-  values: [
-    -C, -D, -g, -h, -p, -R, -r, -T, -t, -U, -u, --chdir, --chroot, --close-from, --command-timeout, --group,
-    --host, --other-user, --prompt, --role, --type, --user,
-  ]
+  values: [-C, -D, -g, -h, -p, -R, -r, -T, -t, -U, -u, --chdir, --chroot, --close-from, --command-timeout, --group, --host, --other-user, --prompt, --role, --type, --user]
   runs: {assignments: true}
 time: {values: [-f, --format], options: {-o: write, --output: write}, runs: {}}
 timeout: {values: [-k, --kill-after, -s, --signal], runs: {positionals: 1}}
 watch: {values: [-n, --interval], runs: {}}
 xargs:
-  values: [
-    -a, -d, -E, -L, -n, -P, -R, -S, -s, --arg-file, --delimiter, --max-args, --max-chars, --max-lines,
-    --max-procs, --process-slot-var,
-  ]
+  values: [-a, -d, -E, -L, -n, -P, -R, -S, -s, --arg-file, --delimiter, --max-args, --max-chars, --max-lines, --max-procs, --process-slot-var]
   runs: {input: {replace: [-I, -J], replace_braces: [-i, --replace]}}
 
 # Profilers that launch the command they profile, from each one's source or
@@ -83,10 +77,7 @@ samply:
   subcommands:
     record:
       closed: true
-      values: [
-        -r, --rate, -d, --duration, --iteration-count, --profile-name, -P, --port, -p, --pid, --address,
-        --windows-symbol-server, --breakpad-symbol-server,
-      ]
+      values: [-r, --rate, -d, --duration, --iteration-count, --profile-name, -P, --port, -p, --pid, --address, --windows-symbol-server, --breakpad-symbol-server]
       options:
         -o: write
         --output: write
@@ -95,16 +86,10 @@ samply:
         --simpleperf-binary-cache: read
         --windows-symbol-cache: write
         --breakpad-symbol-cache: write
-      flags: [
-        -s, --save-only, -n, --no-open, -v, --verbose, --main-thread-only, --reuse-threads, --fold-recursive-prefix,
-        --unlink-aux-files, --per-cpu-threads, --jit-markers, --cswitch-markers, --unstable-presymbolicate, --gfx,
-        --browsers, -h, --help,
+      flags: [-s, --save-only, -n, --no-open, -v, --verbose, --main-thread-only, --reuse-threads, --fold-recursive-prefix, --unlink-aux-files, --per-cpu-threads, --jit-markers, --cswitch-markers, --unstable-presymbolicate, --gfx, --browsers, -h, --help,
         # These take a value only joined: `--include-args=5`.
-        --include-args, --coreclr,
-      ]
-      declines: [
-        -p, --pid, -a, --all, --address, --windows-symbol-server, --breakpad-symbol-server,
-      ]
+        --include-args, --coreclr]
+      declines: [-p, --pid, -a, --all, --address, --windows-symbol-server, --breakpad-symbol-server]
       runs: {}
 # py-spy 0.4 reads its own options among the command's words until `--`.
 py-spy:
@@ -113,10 +98,7 @@ py-spy:
       closed: true
       values: [-f, --format, -d, --duration, -r, --rate, --delay, -p, --pid]
       options: {-o: write, --output: write}
-      flags: [
-        -s, --subprocesses, -F, --function, --nolineno, -t, --threads, -g, --gil, -i, --idle, -n, --native,
-        --nonblocking, --full-filenames, --type-check, --capture, --hideprogress, -h, --help,
-      ]
+      flags: [-s, --subprocesses, -F, --function, --nolineno, -t, --threads, -g, --gil, -i, --idle, -n, --native, --nonblocking, --full-filenames, --type-check, --capture, --hideprogress, -h, --help]
       declines: [-p, --pid]
       runs: {after_end: true}
     top: *py-spy
@@ -125,10 +107,7 @@ leaks:
   closed: true
   values: [-exclude, -traceTree]
   options: {-outputGraph: write}
-  flags: [
-    -atExit, -list, -groupByType, -nostacks, -nosources, -quiet, -fullContent, -readonlyContent, -noContent,
-    -fullStackHistory, -referenceTree, -autoreleasePools, -conservative,
-  ]
+  flags: [-atExit, -list, -groupByType, -nostacks, -nosources, -quiet, -fullContent, -readonlyContent, -noContent, -fullStackHistory, -referenceTree, -autoreleasePools, -conservative]
   runs: {after_end: true}
 # dotnet-trace and dotnet-counters 10 (System.CommandLine): the command
 # follows `--`. A diagnostic port or dsrouter connects to another runtime.
@@ -136,11 +115,7 @@ dotnet-trace:
   subcommands:
     collect:
       closed: true
-      values: [
-        --providers, --clreventlevel, --clrevents, --profile, --format, --duration, --buffersize,
-        --stopping-event-provider-name, --stopping-event-event-name, --stopping-event-payload-filter,
-        --buffering-mode,
-      ]
+      values: [--providers, --clreventlevel, --clrevents, --profile, --format, --duration, --buffersize, --stopping-event-provider-name, --stopping-event-event-name, --stopping-event-payload-filter, --buffering-mode]
       options: {-o: write, --output: write}
       flags: [--show-child-io, --resume-runtime, --rundown, -h, --help]
       declines: [-p, --process-id, -n, --name, --diagnostic-port, --dport, --dsrouter]
@@ -149,10 +124,7 @@ dotnet-counters:
   subcommands:
     monitor: &dotnet-counters
       closed: true
-      values: [
-        --counters, --refresh-interval, --format, --maxHistograms, --maxTimeSeries, --duration, -p, --process-id, -n,
-        --name, --diagnostic-port, --dport, --dsrouter,
-      ]
+      values: [--counters, --refresh-interval, --format, --maxHistograms, --maxTimeSeries, --duration, -p, --process-id, -n, --name, --diagnostic-port, --dport, --dsrouter]
       options: {-o: write, --output: write}
       flags: [--resume-runtime, --showDeltas, --abbreviateLargeNumbers, -h, --help]
       declines: [-p, --process-id, -n, --name, --diagnostic-port, --dport, --dsrouter]
@@ -166,10 +138,7 @@ memray:
       closed: true
       values: [--temporary-allocation-threshold, --max-memory-records]
       options: {-o: write, --output: write}
-      flags: [
-        -f, --force, --temporal, --leaks, --temporary-allocations, --split-threads, --inverted, --no-web, -h,
-        --help,
-      ]
+      flags: [-f, --force, --temporal, --leaks, --temporary-allocations, --split-threads, --inverted, --no-web, -h, --help]
       operands: read
     table: *memray-report
     tree:
@@ -198,28 +167,15 @@ tee: {operands: write}
 # operand. `values` lists what takes a value, from each program's --help.
 rg:
   ends_options: true
-  values: [
-    -e, --regexp, -f, --file, --pre, --pre-glob, --dfa-size-limit, -E, --encoding, --engine, -m, --max-count,
-    --regex-size-limit, -j, --threads, -g, --glob, --iglob, --ignore-file, -d, --max-depth, --max-filesize, -t,
-    --type, -T, --type-not, --type-add, --type-clear, -A, --after-context, -B, --before-context, --color, --colors,
-    -C, --context, --context-separator, --field-context-separator, --field-match-separator, --hostname-bin,
-    --hyperlink-format, -M, --max-columns, --path-separator, -r, --replace, --sort, --sortr, --generate,
-  ]
+  values: [-e, --regexp, -f, --file, --pre, --pre-glob, --dfa-size-limit, -E, --encoding, --engine, -m, --max-count, --regex-size-limit, -j, --threads, -g, --glob, --iglob, --ignore-file, -d, --max-depth, --max-filesize, -t, --type, -T, --type-not, --type-add, --type-clear, -A, --after-context, -B, --before-context, --color, --colors, -C, --context, --context-separator, --field-context-separator, --field-match-separator, --hostname-bin, --hyperlink-format, -M, --max-columns, --path-separator, -r, --replace, --sort, --sortr, --generate]
 grep: &grep
   ends_options: true
-  values: [
-    -A, -B, -C, -D, -d, -e, -f, -m, --exclude, --exclude-dir, --include, --include-dir, --binary-files,
-    --label, --color, --colour, --context, --regexp, --file, --max-count, --after-context, --before-context,
-  ]
+  values: [-A, -B, -C, -D, -d, -e, -f, -m, --exclude, --exclude-dir, --include, --include-dir, --binary-files, --label, --color, --colour, --context, --regexp, --file, --max-count, --after-context, --before-context]
 egrep: *grep
 fgrep: *grep
 fd:
   ends_options: true
-  values: [
-    --and, -d, --max-depth, --min-depth, --exact-depth, -E, --exclude, -t, --type, -e, --extension, -S, --size,
-    --changed-within, --changed-before, -o, --owner, --format, --batch-size, --ignore-file, -c, --color,
-    --ignore-contain, -j, --threads, --max-results, -C, --base-directory, --path-separator, --search-path,
-  ]
+  values: [--and, -d, --max-depth, --min-depth, --exact-depth, -E, --exclude, -t, --type, -e, --extension, -S, --size, --changed-within, --changed-before, -o, --owner, --format, --batch-size, --ignore-file, -c, --color, --ignore-contain, -j, --threads, --max-results, -C, --base-directory, --path-separator, --search-path]
   acts: [-x, --exec, -X, --exec-batch]
 # These end their options at `--` too; their value options are not listed,
 # so any option before `--` may be taking it as its value.
@@ -248,31 +204,39 @@ git:
     --namespace: path
     -c: setting
     --config-env: setting
-  builtins: [
-    add, am, annotate, apply, archive, bisect, blame, branch, bundle, cat-file, check-attr, check-ignore,
-    check-mailmap, check-ref-format, checkout, cherry, cherry-pick, clean, clone, commit, commit-graph, commit-tree,
-    config, count-objects, describe, diff, diff-files, diff-index, diff-tree, difftool, fetch, for-each-ref,
-    format-patch, fsck, gc, grep, hash-object, help, init, log, ls-files, ls-remote, ls-tree, merge, merge-base,
-    merge-tree, mv, name-rev, notes, pull, push, range-diff, read-tree, rebase, reflog, remote, repack, replace,
-    reset, restore, rev-list, rev-parse, revert, rm, shortlog, show, show-branch, show-ref, sparse-checkout, stash,
-    status, submodule, switch, symbolic-ref, tag, update-index, update-ref, var, verify-commit, verify-tag,
-    whatchanged, worktree, write-tree,
-  ]
-  reads_settings: [config, clone, fetch, pull, push, ls-remote, remote, submodule, archive]
+  builtins: [add, am, annotate, apply, archive, bisect, blame, branch, bundle, cat-file, check-attr, check-ignore, check-mailmap, check-ref-format, checkout, cherry, cherry-pick, clean, clone, commit, commit-graph, commit-tree, config, count-objects, describe, diff, diff-files, diff-index, diff-tree, difftool, fetch, for-each-ref, format-patch, fsck, gc, grep, hash-object, help, init, log, ls-files, ls-remote, ls-tree, merge, merge-base, merge-tree, mv, name-rev, notes, pull, push, range-diff, read-tree, rebase, reflog, remote, repack, replace, reset, restore, rev-list, rev-parse, revert, rm, shortlog, show, show-branch, show-ref, sparse-checkout, stash, status, submodule, switch, symbolic-ref, tag, update-index, update-ref, var, verify-commit, verify-tag, whatchanged, worktree, write-tree]
+  reads_settings: [config, clone, fetch, pull, push, ls-remote, remote, submodule]
+  subcommands:
+    archive:
+      options:
+        --remote: setting
+
+databricks:
+  options:
+    --profile: path
+    -p: path
+    --host: path
+  values: [--output, -o, --target, -t, --log-file, --log-level]
+  builtins: [api, apps, auth, bundle, catalogs, cluster-policies, clusters, current-user, dashboards, experimental, experiments, files, fs, grants, help, instance-pools, jobs, lakeview, libraries, metastores, permissions, pipelines, postgres, queries, query-history, schemas, secrets, service-principals, serving-endpoints, statement-execution, system-schemas, tables, version, volumes, warehouses, workspace]
+
+gh:
+  options:
+    -R: path
+    --repo: path
+  builtins: [alias, api, attestation, auth, browse, cache, codespace, completion, config, extension, gist, gpg-key, help, issue, label, org, pr, project, release, repo, ruleset, run, search, secret, ssh-key, stack, status, variable, workflow]
+
+bq:
+  options:
+    --project_id: path
+    --location: path
+    --dataset_id: path
+  values: [--format, --apilog, --ca_certificates_file, --credential_file, --httplib2_debuglevel, --job_id, --max_rows_per_request, --proxy_address, --proxy_port, --service_account, --trace]
+  builtins: [cancel, cp, extract, head, help, init, insert, load, ls, mk, mkdef, partition, query, rm, shell, show, update, version, wait]
 
 uv:
   subcommands:
     run:
-      values: [
-        --extra, --no-extra, --group, --no-group, --only-group, --no-editable-package, --env-file, -w, --with,
-        --with-editable, --with-requirements, --package, --python-platform, --index, --default-index, -i,
-        --index-url, --extra-index-url, -f, --find-links, --index-strategy, --keyring-provider, -P,
-        --upgrade-package, --upgrade-group, --resolution, --prerelease, --prerelease-package, --fork-strategy,
-        --exclude-newer, --exclude-newer-package, --no-sources-package, --reinstall-package, --link-mode, -C,
-        --config-setting, --config-settings-package, --no-build-isolation-package, --no-build-package,
-        --no-binary-package, --cache-dir, --refresh-package, -p, --python, --color, --allow-insecure-host,
-        --directory, --project, --config-file,
-      ]
+      values: [--extra, --no-extra, --group, --no-group, --only-group, --no-editable-package, --env-file, -w, --with, --with-editable, --with-requirements, --package, --python-platform, --index, --default-index, -i, --index-url, --extra-index-url, -f, --find-links, --index-strategy, --keyring-provider, -P, --upgrade-package, --upgrade-group, --resolution, --prerelease, --prerelease-package, --fork-strategy, --exclude-newer, --exclude-newer-package, --no-sources-package, --reinstall-package, --link-mode, -C, --config-setting, --config-settings-package, --no-build-isolation-package, --no-build-package, --no-binary-package, --cache-dir, --refresh-package, -p, --python, --color, --allow-insecure-host, --directory, --project, --config-file]
       runs: {keeps_launcher: true}
 
 # hyperfine 1.19: each operand, and each setup, prepare, cleanup and conclude
@@ -281,10 +245,7 @@ uv:
 # scripts.
 hyperfine:
   closed: true
-  values: [
-    -w, --warmup, -m, --min-runs, -M, --max-runs, -r, --runs, -u, --time-unit, --style, --sort,
-    --min-benchmarking-time, -n, --command-name, -S, --shell,
-  ]
+  values: [-w, --warmup, -m, --min-runs, -M, --max-runs, -r, --runs, -u, --time-unit, --style, --sort, --min-benchmarking-time, -n, --command-name, -S, --shell]
   options:
     -s: script
     --setup: script

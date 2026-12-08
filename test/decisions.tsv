@@ -9,6 +9,9 @@ group	command	decision	fragment
 plain	git status	allow	
 plain	rg x 2>&1 | head -5	allow	
 wrapper	env -u TOKEN rg x	allow	
+wrapper	env NO_COLOR=1 rg x	allow	
+wrapper	env GIT_EDITOR=true git status	allow	
+wrapper	env NO_COLOR=$X rg x	abstain	no allow rule
 wrapper	env A=1 rg x	abstain	no allow rule
 wrapper	timeout -k 5 30 rg x	allow	
 wrapper	/usr/bin/time -p rg x	allow	
@@ -175,7 +178,10 @@ git-text	git -C "$r" diff x	abstain	run-time -C
 git-text	git -c $x diff	abstain	may match
 git-text	git config $k $v	abstain	may match
 git-text	git fetch $u	abstain	may match
+git-text	git archive --format=tar $ref	abstain	no allow rule
+git-text	git archive --remote=$u HEAD	abstain	may match
 git-text	git rebase $x	abstain	may match
+git-text	gh -R "$r" pr view "$n"	abstain	no allow rule
 git-text	git diff --output=$f	allow	
 # An `export` of harmless variables to literal values changes nothing a rule
 # decides; `setopt` of the options a plain `set` may change neither.

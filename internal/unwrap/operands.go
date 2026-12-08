@@ -89,21 +89,27 @@ type selector struct {
 }
 
 // selected is the selector of a command, or false when nothing literal
-// selects what runs, or a setting before it holds a run-time value. Git's
-// subcommand counts only when it is a builtin, which no alias can replace,
-// that reads no settings from its arguments.
+// selects what runs, or a setting option holds a run-time value. Git's
+// subcommand counts whenever it is a builtin (which no alias can replace);
+// Settings is true only when that builtin does not read settings or transports
+// from its operands, so text rules like `git*ext::*` still guard `git fetch`.
 func selected(words []string) (selector, bool) {
 	parsed := parse(words)
 	if parsed == nil || parsed.Subcommand == -1 || runTime(words[parsed.Subcommand]) {
 		return selector{}, false
 	}
 	program, subcommand := grammar(words[0]), words[parsed.Subcommand]
+	sub := program.Subcommands[subcommand]
 	out := slices.Clone(words)
 	for _, option := range parsed.Options {
+		owner := program
 		if option.At > parsed.Subcommand {
-			break
+			if sub == nil {
+				break
+			}
+			owner = sub
 		}
-		switch program.role(option.Name) {
+		switch owner.role(option.Name) {
 		case "setting":
 			if runTime(option.Value) {
 				return selector{}, false
@@ -112,10 +118,14 @@ func selected(words []string) (selector, bool) {
 			out[option.ValueAt] = mark(out[option.ValueAt], Opaque)
 		}
 	}
-	found := selector{Opaque: out, Prefix: Basename(words[0]), Settings: len(program.ReadsSettings) > 0}
+	found := selector{
+		Opaque:   out,
+		Prefix:   Basename(words[0]),
+		Settings: len(program.ReadsSettings) > 0 && !slices.Contains(program.ReadsSettings, subcommand),
+	}
 	from := parsed.Subcommand + 1
 	switch {
-	case slices.Contains(program.Builtins, subcommand) && !slices.Contains(program.ReadsSettings, subcommand):
+	case slices.Contains(program.Builtins, subcommand):
 		found.Head = subcommand
 	case parsed.Command != -1 && !runTime(words[parsed.Command]):
 		found.Prefix += " " + subcommand
@@ -130,25 +140,32 @@ func selected(words []string) (selector, bool) {
 	return found, true
 }
 
-// ruleHead is the Head a rule for prefix names, the first literal word after
-// its options (`credential` in `git -* credential fill *`, `python` in
-// `uv run * python - *`), or "".
-func ruleHead(pattern, prefix string) string {
+// ruleForOtherHead is whether pattern names a subcommand head after prefix
+// that cannot match head (`credential` in `git -* credential fill *`, `api`
+// in `databricks -* api get*`, or `config` in `git -* config*alias.*`).
+func ruleForOtherHead(pattern, prefix, head string) bool {
+	if head == "" {
+		return false
+	}
 	tokens, words := strings.Fields(pattern), strings.Fields(prefix)
 	if len(words) == 0 || len(tokens) < len(words) || !slices.Equal(tokens[:len(words)], words) {
-		return ""
+		return false
 	}
 	for _, token := range tokens[len(words):] {
 		switch {
 		case token == "*" || strings.HasPrefix(token, "-"):
 			continue
 		case strings.ContainsAny(token, "*?["):
-			return ""
+			// A text rule on a subcommand compiles to `<subcommand>*<text>*`.
+			// If the literal prefix before the first glob character cannot
+			// begin `head`, this rule targets another subcommand.
+			i := strings.IndexAny(token, "*?[")
+			return i > 0 && !strings.HasPrefix(head, token[:i])
 		default:
-			return token
+			return token != head
 		}
 	}
-	return ""
+	return false
 }
 
 // textRule is whether a rule matches text inside a word, as a `text`

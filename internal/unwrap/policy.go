@@ -45,16 +45,22 @@ func (p Policy) wrapper(program string) ([]string, bool) {
 
 // permits is whether every option and operand of a parsed transparent wrapper
 // keeps it the same command: a listed option with a literal value, and a
-// literal operand that is not an assignment, which could change what runs.
-func permits(options []string, words []string, parsed *Parsed) bool {
+// literal operand that is either not an assignment or a harmless assignment
+// for a wrapper that takes assignments (such as `env`).
+func (p Policy) permits(options []string, words []string, parsed *Parsed) bool {
 	for _, option := range parsed.Options {
 		listed := slices.Contains(options, "*") || slices.Contains(options, option.Name)
 		if !listed || runTime(option.Name) || runTime(option.Value) {
 			return false
 		}
 	}
+	allowsAssignments := parsed.Grammar.Runs != nil && parsed.Grammar.Runs.Assignments
 	for _, index := range parsed.Operands {
-		if runTime(words[index]) || assignment.MatchString(words[index]) {
+		word := words[index]
+		if runTime(word) {
+			return false
+		}
+		if assignment.MatchString(word) && !(allowsAssignments && p.harmless(word)) {
 			return false
 		}
 	}
@@ -75,7 +81,7 @@ func (p Policy) Peel(words []string) ([]string, bool) {
 		return nil, false
 	}
 	parsed := parse(words)
-	if parsed == nil || parsed.Command == -1 || parsed.Lookup || !permits(options, words, parsed) {
+	if parsed == nil || parsed.Command == -1 || parsed.Lookup || !p.permits(options, words, parsed) {
 		return nil, false
 	}
 	return runsWith(parsed, words), true

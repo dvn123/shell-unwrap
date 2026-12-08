@@ -100,8 +100,7 @@ func (r Rules) possible(template, opaque string, found selector) (string, bool) 
 	}{{"deny", r.Deny}, {"ask", r.Ask}} {
 		for _, rule := range guard.rules.candidates(template) {
 			against := template
-			head := ruleHead(rule.Pattern, found.Prefix)
-			if found.Settings && textRule(rule.Pattern) || found.Head != "" && head != "" && head != found.Head {
+			if found.Settings && textRule(rule.Pattern) || ruleForOtherHead(rule.Pattern, found.Prefix, found.Head) {
 				against = opaque
 			}
 			if !strings.HasPrefix(rule.Pattern, "*") && MayMatch(rule.Pattern, against) {
