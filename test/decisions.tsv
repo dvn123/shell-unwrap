@@ -312,7 +312,7 @@ mktemp	B=$(mktemp -t .env) && echo x > $B	allow
 # A git rule for another subcommand cannot meet the run-time words after a
 # built-in one; after an alias, which may stand for any subcommand, it can.
 git-text	git -C {extra} diff $x	abstain	no allow rule
-git-text	git -C {extra} st $x	abstain	`git -* clean *` may match
+git-text	git -C {extra} st $x	abstain	`git -* clean` may match
 git-text	git -C {extra} clean $x	deny	
 # uv run starts its literal target with every later word as an argument, so
 # a rule for another target cannot meet them; one for the same target can.
@@ -350,3 +350,41 @@ files	timeout 5 tee out.txt < in.txt	allow
 # In a bundle, the flag that takes a value takes `--` when it comes last.
 operands	rg -ne -- $f	abstain	may match
 uv-run	uv run python /tmp/x.py	allow	
+# Path-deny enforcement on file-reading/writing command arguments (Read/Edit denies only).
+path-deny	cat ~/.ssh/id_ed25519	deny	Read(~/.ssh/**)
+path-deny	grep -E '^\[' ~/.ssh/id_ed25519	deny	Read(~/.ssh/**)
+path-deny	ls -la ~/.ssh/id_ed25519	deny	Read(~/.ssh/**)
+path-deny	cat sub/.env	deny	Read(//**/.env)
+path-deny	cat env-link	deny	Read(//**/.env)
+path-deny	cat ~/.ssh/*	deny	Read(~/.ssh/**)
+path-deny	rg -f ~/.ssh/id_ed25519 x	deny	Read(~/.ssh/**)
+path-deny	timeout 5 cat ~/.ssh/id_ed25519	deny	Read(~/.ssh/**)
+path-deny	rg -n .env src/	allow	
+path-deny	cat /etc/hosts	allow	
+# Literal comma brace expansion expands to concrete words rather than collapsing to Wild.
+brace	rg -n foo dir/{a,b}/file	allow	
+brace	rg -n foo dir/{a,b}/*.py	allow	
+brace	rg -n foo {--pre=sh,bar}	deny	
+brace	cat ~/.ssh/{id_ed25519,known_hosts}	deny	Read(~/.ssh/**)
+# Single unsplit run-time argument (`SingleArg`) and `node --check --`.
+single-arg	uv run "$S/c.py"	allow	
+single-arg	uv run "$S" - x	abstain	may match
+single-arg	node --check -- "$D/f.js"	allow	
+single-arg	node --check "$D/f.js"	deny	after `--`
+# bq query: --job_id="$X" is opaque, SQL string literals do not trip write denies, real DML/EXECUTE IMMEDIATE still do.
+bq	bq query --job_id="$X" 'SELECT 1'	allow	
+bq	bq query 'SELECT 1 WHERE q LIKE "%MERGE INTO t%"'	allow	
+bq	bq query 'MERGE INTO t USING s ON t.id = s.id WHEN NOT MATCHED THEN INSERT ROW'	deny	
+bq	bq query 'EXECUTE IMMEDIATE "MERGE INTO t"'	deny	
+# Read-only git config and non-setting git subcommands do not trip git setting text denies.
+git-config	git config --get core.pager	allow	
+git-config	git config --show-origin --get-all core.pager	allow	
+git-config	git config --get alias.co	allow	
+git-config	git grep core.pager	allow	
+git-config	git -c core.pager=less config --get core.pager	deny	
+git-config	git config core.pager less	deny	
+git-config	git config --add core.pager less	deny	
+# Secret names match on identifier boundaries, not inside longer identifiers.
+secret-name	rg -n SECRET_TOKEN_NAME src/	allow	
+secret-name	echo $SECRET_TOKEN	deny	
+secret-name	echo "${SECRET_TOKEN:-x}"	deny	

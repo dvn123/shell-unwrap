@@ -121,6 +121,8 @@ func intersects(pattern, template string) bool {
 				// the word may already have started, so `-` stays possible.
 				startsWord := i == 0 || pattern[i-1] == ' '
 				ok = at(i, j+1) || (i < m && !(pattern[i] == '-' && startsWord) && at(i+1, j))
+			case j < n && template[j] == SingleArg[0]:
+				ok = singleArgReach(pattern, i, j == 0 || template[j-1] == ' ', at, j)
 			case i < m && j < n:
 				ok = pattern[i] == template[j] && at(i+1, j+1)
 			default:
@@ -130,6 +132,57 @@ func intersects(pattern, template string) bool {
 		}
 	}
 	return at(0, 0)
+}
+
+// singleArgReach checks whether pattern[i:] and template[j+1:] share a match
+// when template[j] is SingleArg (one unsplit, non-globbing argv word).
+func singleArgReach(pattern string, i int, startsWord bool, at func(int, int) bool, j int) bool {
+	m := len(pattern)
+	// Branch 1: stays inside one word (no spaces).
+	for k := i; k <= m; k++ {
+		if at(k, j+1) {
+			return true
+		}
+		if k == m || pattern[k] == ' ' {
+			break
+		}
+	}
+	if !startsWord || i >= m || (pattern[i] != '-' && pattern[i] != '*') {
+		return false
+	}
+	// Branch 2a: flag + detached value (--flag=val or -Xval): at most 1 space.
+	spaces := 0
+	for k := i; k <= m; k++ {
+		if at(k, j+1) {
+			return true
+		}
+		if k == m {
+			break
+		}
+		if pattern[k] == ' ' {
+			spaces++
+			if spaces > 1 {
+				break
+			}
+		}
+	}
+	// Branch 2b: short-flag bundle (-a -b -c -d): up to maxBundle tokens, each starting `-`.
+	tokens := 1
+	for k := i; k <= m; k++ {
+		if at(k, j+1) {
+			return true
+		}
+		if k == m {
+			break
+		}
+		if pattern[k] == ' ' {
+			tokens++
+			if tokens > maxBundle || k+1 >= m || (pattern[k+1] != '-' && pattern[k+1] != '*') {
+				break
+			}
+		}
+	}
+	return false
 }
 
 // covers is whether pattern matches the template for every value of its

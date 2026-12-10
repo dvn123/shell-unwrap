@@ -144,6 +144,49 @@ func (r Rules) fileVerdict(access Access, path, cwd, what string) verdict {
 	return verdict{"allow", Allowed}
 }
 
+// pathDeny checks only deny PathRules (Read, and Edit when access.Write is set)
+// against an argument path, without requiring an explicit Read/Edit allow rule.
+// Relative paths are resolved against dir; run-time paths are still checked
+// lexically so subtree denies like `Read(~/.ssh/**)` catch `~/.ssh/*`.
+func (r Rules) pathDeny(access Access, dir, cwd, what string) verdict {
+	path := access.Path
+	if path == "" || path == "-" {
+		return verdict{"allow", Allowed}
+	}
+	if !filepath.IsAbs(path) {
+		if dir == "" {
+			return verdict{"allow", Allowed}
+		}
+		path = filepath.Join(dir, path)
+	}
+	paths := []string{filepath.Clean(path)}
+	if !runTime(path) {
+		paths = append(paths, real(path))
+	}
+	var tools []string
+	if access.Read {
+		tools = append(tools, "Read")
+	}
+	if access.Write {
+		tools = append(tools, "Edit")
+	}
+	shown := map[bool]string{true: "write", false: "read"}[access.Write]
+	for _, rule := range r.Paths {
+		if rule.Effect != "deny" || !slices.Contains(tools, rule.Tool) {
+			continue
+		}
+		for _, resolved := range []bool{false, true} {
+			pattern := rule.pattern(r.Root, cwd, true, resolved)
+			if !slices.ContainsFunc(paths, pattern.MatchString) {
+				continue
+			}
+			display := strings.ReplaceAll(path, Wild, "…")
+			return verdict{"deny", "shell-unwrap: " + what + " " + shown + " `" + display + "` is denied by `" + rule.Tool + "(" + rule.Pattern + ")`"}
+		}
+	}
+	return verdict{"allow", Allowed}
+}
+
 // pathAllowed is whether an allow rule for tool matches the resolved path,
 // or, for a read, it lies in a working directory or may be edited: a policy's
 // glob directories (`/var/folders/*/*/T`) reach Claude only as Edit rules,

@@ -11,20 +11,22 @@ import (
 // Program is how a program reads its arguments; programs.yaml describes the
 // fields.
 type Program struct {
-	Values        []string            `yaml:"values"`
-	Options       map[string]string   `yaml:"options"`
-	Except        map[string][]string `yaml:"except"`
-	Choices       map[string][]string `yaml:"choices"`
-	Operands      string              `yaml:"operands"`
-	EndsOptions   bool                `yaml:"ends_options"`
-	Runs          *Runs               `yaml:"runs"`
-	Acts          []string            `yaml:"acts"`
-	Closed        bool                `yaml:"closed"`
-	Flags         []string            `yaml:"flags"`
-	Declines      []string            `yaml:"declines"`
-	Subcommands   map[string]*Program `yaml:"subcommands"`
-	Builtins      []string            `yaml:"builtins"`
-	ReadsSettings []string            `yaml:"reads_settings"`
+	Values         []string            `yaml:"values"`
+	Options        map[string]string   `yaml:"options"`
+	Except         map[string][]string `yaml:"except"`
+	Choices        map[string][]string `yaml:"choices"`
+	Operands       string              `yaml:"operands"`
+	PathDenies     string              `yaml:"path_denies"`
+	PatternOptions []string            `yaml:"pattern_options"`
+	EndsOptions    bool                `yaml:"ends_options"`
+	Runs           *Runs               `yaml:"runs"`
+	Acts           []string            `yaml:"acts"`
+	Closed         bool                `yaml:"closed"`
+	Flags          []string            `yaml:"flags"`
+	Declines       []string            `yaml:"declines"`
+	Subcommands    map[string]*Program `yaml:"subcommands"`
+	Builtins       []string            `yaml:"builtins"`
+	ReadsSettings  []string            `yaml:"reads_settings"`
 }
 
 // Runs is how a program that runs a command finds it.

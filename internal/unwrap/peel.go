@@ -30,8 +30,14 @@ const OneWord = "\x01"
 // option. Only the guards' templates carry it; see positional.
 const Positional = "\x03"
 
+// SingleArg stands for a single unsplit, non-globbing run-time argument (such
+// as `"$S/c.py"` or `$x`): at most one word unless it starts with `-` and
+// flagReadings splits it into a flag and detached value or short flag bundle.
+// Only the guards' templates carry it; see insideWords.
+const SingleArg = "\x04"
+
 // wilds are the run-time markers.
-const wilds = Wild + OneWord + Positional
+const wilds = Wild + OneWord + Positional + SingleArg
 
 // XargsInput marks what `xargs` appends to the command it runs, or puts in
 // place of its replacement string: the command must pass with that input in

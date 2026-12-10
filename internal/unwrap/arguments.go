@@ -17,10 +17,22 @@ import (
 // scripts they run, why an acting option leaves it to Claude, and why its
 // scripts cannot stand in for a rule.
 type roles struct {
-	files    []Access
-	scripts  []string
-	acts     string
-	declined string
+	files      []Access
+	pathDenies []Access
+	scripts    []string
+	acts       string
+	declined   string
+}
+
+// atPath extracts the file path after `@` in curl-style values (`@file` or `k=@file`).
+func atPath(value string) (string, bool) {
+	if rest, ok := strings.CutPrefix(value, "@"); ok && rest != "" {
+		return rest, true
+	}
+	if _, after, ok := strings.Cut(value, "=@"); ok && after != "" {
+		return after, true
+	}
+	return "", false
 }
 
 // rolesOf reads a command's arguments by its grammar.
@@ -45,10 +57,22 @@ func rolesOf(words []string) roles {
 			found.scripts = append(found.scripts, value)
 		case "read", "write":
 			found.files = append(found.files, Access{Path: value, Read: role == "read", Write: role == "write"})
+		case "read_deny":
+			found.pathDenies = append(found.pathDenies, Access{Path: value, Read: true})
+		case "write_deny":
+			found.pathDenies = append(found.pathDenies, Access{Path: value, Read: true, Write: true})
+		case "at_read_deny":
+			if path, ok := atPath(value); ok {
+				found.pathDenies = append(found.pathDenies, Access{Path: path, Read: true})
+			}
 		}
 	}
 	acting := fmt.Sprintf("`%s` runs, writes or deletes by its arguments", name)
+	hasPatternOpt := false
 	for _, option := range parsed.Options {
+		if slices.Contains(program.PatternOptions, option.Name) {
+			hasPatternOpt = true
+		}
 		choices, limited := program.Choices[option.Name]
 		switch {
 		case acts(program, option.Name):
@@ -60,13 +84,19 @@ func rolesOf(words []string) roles {
 			add(program.role(option.Name), option.Value)
 		}
 	}
-	for _, index := range parsed.Operands {
+	for i, index := range parsed.Operands {
 		// find reads its expression after `--` too, which ends only its own
 		// options (-H, -L, -P).
 		if !program.EndsOptions && slices.Contains(program.Acts, words[index]) {
 			found.acts = acting
 		}
 		add(program.Operands, words[index])
+		if program.PathDenies != "" {
+			if i == 0 && len(program.PatternOptions) > 0 && !hasPatternOpt {
+				continue
+			}
+			add(program.PathDenies+"_deny", words[index])
+		}
 	}
 	return found
 }
@@ -94,12 +124,20 @@ func acts(program *Program, option string) bool {
 // it to Claude; a transparent program the rules do not decide is judged by
 // the scripts it runs instead.
 func (r Rules) arguments(words []string, ruled verdict, cwd, dir string) verdict {
-	if ruled.decision == "deny" || ruled.decision == "ask" {
+	if ruled.decision == "deny" {
 		return ruled
 	}
 	results := []verdict{ruled}
 	for layer, ok := words, true; ok; layer, ok = r.Policy.Peel(layer) {
 		found := rolesOf(layer)
+		for _, access := range found.pathDenies {
+			if denied := r.pathDeny(access, dir, cwd, "the argument to"); denied.decision == "deny" {
+				return denied
+			}
+		}
+		if ruled.decision == "ask" {
+			continue
+		}
 		if found.acts != "" {
 			return undecided(found.acts)
 		}

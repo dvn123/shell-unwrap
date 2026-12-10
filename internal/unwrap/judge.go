@@ -74,8 +74,20 @@ func shown(words []string) string {
 // certain is the guard every value of a template must meet, if any: a deny
 // before an ask.
 func (r Rules) certain(spelling []string, template string) (verdict, bool) {
+	if r.matchesSecret(template) {
+		return verdict{"deny", Denial(shown(spelling), "")}, true
+	}
+	sel, hasSel := selected(spelling)
+	headTemplate := ""
+	if hasSel && sel.Settings {
+		headTemplate = strings.Join(spelling[:sel.From], " ")
+	}
 	for _, rule := range r.Deny.candidates(template) {
-		if MustMatch(rule.Pattern, template) {
+		target := template
+		if hasSel && sel.Settings && textRule(rule.Pattern) {
+			target = headTemplate
+		}
+		if MustMatch(rule.Pattern, target) {
 			return verdict{"deny", Denial(shown(spelling), rule.Reason)}, true
 		}
 	}
@@ -93,14 +105,17 @@ func (r Rules) certain(spelling []string, template string) (verdict, bool) {
 // the text alone. A rule for a Head other than the command's reads the
 // selector's opaque words, as does a rule about text inside a word where the
 // grammar bounds where settings are read; see selected.
-func (r Rules) possible(template, opaque string, found selector) (string, bool) {
+func (r Rules) possible(template, opaque, headOpaque string, found selector) (string, bool) {
 	for _, guard := range []struct {
 		kind  string
 		rules bucket
 	}{{"deny", r.Deny}, {"ask", r.Ask}} {
 		for _, rule := range guard.rules.candidates(template) {
 			against := template
-			if found.Settings && textRule(rule.Pattern) || ruleForOtherHead(rule.Pattern, found.Prefix, found.Head) {
+			switch {
+			case found.Settings && textRule(rule.Pattern):
+				against = headOpaque
+			case ruleForOtherHead(rule.Pattern, found.Prefix, found.Head):
 				against = opaque
 			}
 			if !strings.HasPrefix(rule.Pattern, "*") && MayMatch(rule.Pattern, against) {
@@ -116,14 +131,23 @@ func (r Rules) possible(template, opaque string, found selector) (string, bool) 
 // run-time words a program reads as operands; see positional and operands.
 func (r Rules) mayMeet(guards []string, read func([]string) ([]string, string)) string {
 	for _, candidate := range append([][]string{guards}, Spellings(guards)...) {
-		plain := templatesOf(read(candidate))
+		cleaned := stripBqQueryStrings(candidate)
+		plain := templatesOf(read(cleaned))
 		opaque := plain
-		found, ok := selected(candidate)
+		headOpaque := plain
+		found, ok := selected(cleaned)
 		if ok {
 			opaque = templatesOf(found.Opaque, Opaque)
+			if found.Settings && found.From > 0 && found.From <= len(found.Opaque) {
+				headOpaque = templatesOf(found.Opaque[:found.From], Opaque)
+			}
 		}
 		for index, template := range plain {
-			if why, ok := r.possible(template, opaque[index], found); ok {
+			head := opaque[index]
+			if index < len(headOpaque) {
+				head = headOpaque[index]
+			}
+			if why, ok := r.possible(template, opaque[index], head, found); ok {
 				return why
 			}
 		}
@@ -150,7 +174,8 @@ func (r Rules) judge(command, guards []string) (result verdict) {
 	}()
 	var guarded *verdict
 	for _, candidate := range append([][]string{command}, Spellings(command)...) {
-		for _, template := range templatesOf(candidate, Wild) {
+		cleaned := stripBqQueryStrings(candidate)
+		for _, template := range templatesOf(cleaned, Wild) {
 			if found, ok := r.certain(candidate, template); ok && (guarded == nil || found.decision == "deny" && guarded.decision == "ask") {
 				guarded = &found
 			}
@@ -209,8 +234,12 @@ func insideWords(list []ZshWord) []ZshWord {
 	out := slices.Clone(list)
 	for index, word := range out {
 		prefix, _, found := strings.Cut(word.Text, Wild)
-		if found && !word.Splits && prefix != "" && !strings.HasPrefix(prefix, "-") {
-			out[index].Text = strings.ReplaceAll(word.Text, Wild, OneWord)
+		if found && !word.Splits {
+			if prefix != "" && !strings.HasPrefix(prefix, "-") {
+				out[index].Text = strings.ReplaceAll(word.Text, Wild, OneWord)
+			} else if !word.Globs && !strings.HasPrefix(word.Text, "-") {
+				out[index].Text = strings.ReplaceAll(word.Text, Wild, SingleArg)
+			}
 		}
 	}
 	start := slices.IndexFunc(out, func(word ZshWord) bool { return !assignment.MatchString(word.Text) })
@@ -225,11 +254,22 @@ func insideWords(list []ZshWord) []ZshWord {
 	if parsed == nil {
 		return out
 	}
+	program := grammar(words[0])
 	for _, option := range parsed.Options {
-		switch grammar(words[0]).role(option.Name) {
+		owner := program
+		if parsed.Subcommand != -1 && option.At > parsed.Subcommand {
+			owner = parsed.Grammar
+		}
+		switch owner.role(option.Name) {
 		case "directory", "path", "repository":
-			if path := &out[start+option.ValueAt]; option.ValueAt != option.At && !path.Splits && !path.Globs {
-				path.Text = strings.ReplaceAll(path.Text, Wild, Opaque)
+			path := &out[start+option.ValueAt]
+			if path.Splits || path.Globs {
+				continue
+			}
+			if option.ValueAt != option.At {
+				path.Text = mark(path.Text, Opaque)
+			} else if name, val, joined := strings.Cut(path.Text, "="); joined {
+				path.Text = name + "=" + mark(val, Opaque)
 			}
 		}
 	}

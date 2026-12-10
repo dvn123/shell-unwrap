@@ -68,8 +68,15 @@ type ZshWord struct {
 // Characters zsh and its parser may read differently: controls other than tab
 // and newline, and Unicode blanks and format characters.
 var unsafeRanges = [][2]rune{
-	{0x0, 0x8}, {0xb, 0x1f}, {0x7f, 0xa0}, {0x1680, 0x1680}, {0x2000, 0x200f}, {0x2028, 0x202f},
-	{0x205f, 0x2064}, {0x3000, 0x3000}, {0xfeff, 0xfeff},
+	{0x0, 0x8},
+	{0xb, 0x1f},
+	{0x7f, 0xa0},
+	{0x1680, 0x1680},
+	{0x2000, 0x200f},
+	{0x2028, 0x202f},
+	{0x205f, 0x2064},
+	{0x3000, 0x3000},
+	{0xfeff, 0xfeff},
 }
 
 // Expansion operators whose result is only text: defaults, alternates, and
@@ -469,7 +476,13 @@ func (a *analysis) call(node *syntax.CallExpr) []ZshWord {
 		}
 		list = append(list, ZshWord{Text: assign.Name.Value + op + value})
 	}
-	for _, arg := range node.Args {
+	for i, arg := range node.Args {
+		if i > 0 {
+			if expanded, ok := expandLiteralBraces(arg); ok {
+				list = append(list, expanded...)
+				continue
+			}
+		}
 		list = append(list, a.word(arg, false))
 	}
 	program := list[len(node.Assigns)]
@@ -482,6 +495,78 @@ func (a *analysis) call(node *syntax.CallExpr) []ZshWord {
 type text struct {
 	strings.Builder
 	literal, dynamic, splits, globs bool
+}
+
+// maxBraceExpand caps how many words a literal brace list expands into.
+const maxBraceExpand = 16
+
+// expandLiteralBraces expands an unquoted literal word with simple, non-empty
+// comma brace lists (such as `dir/{a,b}/file` or `~/.{npmrc,bunfig.toml}`)
+// into concrete ZshWords. Returns false for dynamic parts, quotes, nested
+// braces, `..` ranges, escapes inside braces, empty alternatives (`{a,}`), or
+// expansions larger than maxBraceExpand, so callers fall back to Wild.
+func expandLiteralBraces(node *syntax.Word) ([]ZshWord, bool) {
+	var raw strings.Builder
+	for _, part := range node.Parts {
+		lit, ok := part.(*syntax.Lit)
+		if !ok {
+			return nil, false
+		}
+		raw.WriteString(lit.Value)
+	}
+	s := raw.String()
+	if !braceList.MatchString(s) {
+		return nil, false
+	}
+	results := []string{""}
+	for i := 0; i < len(s); {
+		if s[i] == '\\' && i+1 < len(s) {
+			for k := range results {
+				results[k] += s[i : i+2]
+			}
+			i += 2
+			continue
+		}
+		if s[i] != '{' {
+			for k := range results {
+				results[k] += s[i : i+1]
+			}
+			i++
+			continue
+		}
+		closeIdx := strings.IndexByte(s[i+1:], '}')
+		if closeIdx == -1 {
+			return nil, false
+		}
+		body := s[i+1 : i+1+closeIdx]
+		if strings.ContainsAny(body, `{\`) || !strings.Contains(body, ",") || strings.Contains(body, "..") {
+			return nil, false
+		}
+		alts := strings.Split(body, ",")
+		if len(results)*len(alts) > maxBraceExpand {
+			return nil, false
+		}
+		next := make([]string, 0, len(results)*len(alts))
+		for _, prefix := range results {
+			for _, alt := range alts {
+				if alt == "" {
+					return nil, false
+				}
+				next = append(next, prefix+alt)
+			}
+		}
+		results = next
+		i += closeIdx + 2
+	}
+	if len(results) <= 1 {
+		return nil, false
+	}
+	out := make([]ZshWord, 0, len(results))
+	for _, item := range results {
+		expanded := unquoted(item, true)
+		out = append(out, ZshWord{Text: expanded, Globs: strings.Contains(expanded, Wild)})
+	}
+	return out, true
 }
 
 // word is one word's text as zsh passes it, with Wild for what it decides at

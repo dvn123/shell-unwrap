@@ -69,6 +69,28 @@
       {
         "command": "memray",
         "subcommand": ["flamegraph"]
+      },
+      {
+        "command": "cat"
+      },
+      {
+        "command": "grep"
+      },
+      {
+        "command": "git",
+        "subcommand": ["config"]
+      },
+      {
+        "command": "git",
+        "subcommand": ["grep"]
+      },
+      {
+        "command": "bq",
+        "subcommand": ["query"]
+      },
+      {
+        "command": "node",
+        "subcommand": ["--check"]
       }
     ],
     "ask": [
@@ -120,6 +142,15 @@
         "command": "git",
         "subcommand": ["config"],
         "text": ["alias."]
+      },
+      {
+        "command": "bq",
+        "subcommand": ["query"],
+        "text": ["MERGE ", "EXECUTE IMMEDIATE "]
+      },
+      {
+        "command": "node",
+        "subcommand": ["--eval"]
       }
     ],
     "secret_names": ["SECRET_TOKEN"]

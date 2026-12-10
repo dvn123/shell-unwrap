@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -22,6 +23,7 @@ type bucket map[string][]Rule
 // commands work in.
 type Rules struct {
 	Allow, Ask, Deny bucket
+	SecretNames      []*regexp.Regexp
 	Directories      []string
 	// Paths are the Read and Edit rules, and Root the settings file's
 	// directory, which anchors a rule written `/path`.
@@ -220,8 +222,9 @@ func BuildRules(permissions Permissions, commands Commands, policy Policy) Rules
 		}
 	}
 	deny := guards(commands.Deny, policy)
+	secretNames := make([]*regexp.Regexp, 0, len(commands.SecretNames))
 	for _, name := range commands.SecretNames {
-		deny.add("*"+name+"*", "")
+		secretNames = append(secretNames, regexp.MustCompile(`(?:^|[^A-Za-z0-9_])`+regexp.QuoteMeta(name)+`(?:$|[^A-Za-z0-9_])`))
 	}
 	// The strictest effect that names a web tool decides it.
 	tools := map[string]string{}
@@ -241,6 +244,7 @@ func BuildRules(permissions Permissions, commands Commands, policy Policy) Rules
 		Allow:       allow,
 		Ask:         guards(commands.Ask, policy),
 		Deny:        deny,
+		SecretNames: secretNames,
 		Directories: directories,
 		Paths:       append(paths, pathRules("deny", permissions.Deny)...),
 		Policy:      policy,
@@ -319,20 +323,53 @@ func spelled(words []string) []string {
 	return texts
 }
 
+// matchesSecret is whether text names any configured secret variable on an
+// identifier boundary (so `GITHUB_TOKEN_SECRET_NAME` does not match
+// `GITHUB_TOKEN`, while `$GITHUB_TOKEN` and `printenv GITHUB_TOKEN` do).
+func (r Rules) matchesSecret(text string) bool {
+	for _, pattern := range r.SecretNames {
+		if pattern.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
 // Denied is the denial for the first of a command's spellings a deny rule
 // matches, or "".
 func (r Rules) Denied(words []string) string {
-	for _, spelling := range spelled(words) {
-		found := r.Deny.matching(spelling)
+	for _, sp := range append([][]string{words}, Spellings(words)...) {
+		raw := strings.Join(sp, " ")
+		if r.matchesSecret(raw) {
+			return Denial(raw, "")
+		}
+		cleaned := stripBqQueryStrings(sp)
+		text := strings.Join(cleaned, " ")
+		sel, hasSel := selected(sp)
+		headText := ""
+		if hasSel && sel.Settings {
+			headText = strings.Join(sp[:sel.From], " ")
+		}
+		word, _, _ := strings.Cut(text, " ")
+		var found []Rule
+		for _, rule := range append(append([]Rule{}, r.Deny[word]...), r.Deny[""]...) {
+			target := text
+			if hasSel && sel.Settings && textRule(rule.Pattern) {
+				target = headText
+			}
+			if Glob(rule.Pattern).MatchString(target) {
+				found = append(found, rule)
+			}
+		}
 		if len(found) == 0 {
 			continue
 		}
 		for _, rule := range found {
 			if rule.Reason != "" {
-				return Denial(spelling, rule.Reason)
+				return Denial(raw, rule.Reason)
 			}
 		}
-		return Denial(spelling, "")
+		return Denial(raw, "")
 	}
 	return ""
 }
