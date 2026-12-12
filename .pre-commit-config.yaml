@@ -24,9 +24,9 @@ repos:
   - repo: local
     hooks:
       # Formatters.
-      - id: gofumpt
-        name: gofumpt
-        entry: gofumpt -w
+      - id: golangci-fmt
+        name: golangci-lint fmt
+        entry: golangci-lint fmt
         stage_fixed: true
         language: system
         types: [go]
@@ -61,9 +61,9 @@ repos:
         language: system
         files: \.toml$
         priority: 20
-      - id: go-vet
-        name: go vet
-        entry: go vet ./...
+      - id: golangci-lint
+        name: golangci-lint run
+        entry: golangci-lint run ./...
         language: system
         types: [go]
         pass_filenames: false
