@@ -135,7 +135,10 @@ describe("claude hook", () => {
     cpSync(DIST, join(own, "hooks"), { recursive: true });
     cpSync(join(root, "settings.json"), join(own, "settings.json"));
     const extras = JSON.parse(readFileSync(join(root, "shell-unwrap.json"), "utf8"));
-    writeFileSync(join(own, "shell-unwrap.json"), JSON.stringify({ ...extras, policy: { ...extras.policy, ...setting } }));
+    writeFileSync(
+      join(own, "shell-unwrap.json"),
+      JSON.stringify({ ...extras, policy: { ...extras.policy, ...setting } }),
+    );
     return own;
   };
   const decide = async (own: string, command: string, mode = "default") => {

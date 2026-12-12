@@ -60,13 +60,13 @@ command must pass with that input in place: an exact rule never carries it,
 and a guard judges it. A wrapper whose grammar runs scripts (`hyperfine`) is
 judged by every script it runs, each analysed as a command from where it runs,
 when no rule of its own decides it. The guards read each command inside such a
-script too, so `hyperfine 'rm -rf x'` meets a deny for `rm *`. A profiler that launches a command
-(`samply record`, `py-spy record -- …`, `leaks -atExit -- …`) is a wrapper
-like any other; one that reads its own options among the command's words
-carries an allow only to the words after a `--`. A narrower rule matching any spelling on
-the way decides instead, so an ask written for `timeout * bq cp` still asks.
-Other assignments, program paths, and wrappers outside the policy never carry
-an allow: they change the program, its user, or its environment, and
+script too, so `hyperfine 'rm -rf x'` meets a deny for `rm *`. A profiler that
+launches a command (`samply record`, `py-spy record -- …`, `leaks -atExit -- …`)
+is a wrapper like any other; one that reads its own options among the command's
+words carries an allow only to the words after a `--`. A narrower rule matching
+any spelling on the way decides instead, so an ask written for `timeout * bq cp`
+still asks. Other assignments, program paths, and wrappers outside the policy
+never carry an allow: they change the program, its user, or its environment, and
 `./gradlew` must not inherit anything from `gradlew`.
 
 Through every layer, what the arguments do is judged too: a file an argument
@@ -192,18 +192,18 @@ the words zsh passes, with quoting removed and every part zsh decides at run
 time (a parameter, a command
 substitution, a glob, a brace list, the input `xargs` adds) standing for any
 text, including several words or none. What zsh fixes before it runs is
-text, not a wildcard: `$HOME`, `$USER`, `$LOGNAME` and `$TMPDIR`, which the shell
-inherits from the process that runs the hook and which no allowed command can
-reassign, `$PWD` where the `cd`s before it leave it known, a loop variable
+text, not a wildcard: `$HOME`, `$USER`, `$LOGNAME` and `$TMPDIR`, which the
+shell inherits from the process that runs the hook and which no allowed command
+can reassign, `$PWD` where the `cd`s before it leave it known, a loop variable
 over literal words or plain globs (`*/`, `"$PWD"/perf-*`), judged once per
 word, or per name the glob matches when the hook runs, when nothing else in
 the script sets it, and a literal `$(mktemp)`, `$(mktemp -d)`,
 `$(mktemp -t PREFIX)` or `$(mktemp /absolute/templateXXXX)`, read as a name in
 `$TMPDIR` or the template's directory with zeros for its random letters, so a
-redirect into it is judged by the Edit rules there. Each rule is then graded against those
-words. A deny or ask rule that matches every value decides the command, so
-`for m in -XPOST; do gh api $m repos/x; done` is denied with the rule's
-reason; one that matches only some values, as a guard does for
+redirect into it is judged by the Edit rules there. Each rule is then graded
+against those words. A deny or ask rule that matches every value decides the
+command, so `for m in -XPOST; do gh api $m repos/x; done` is denied with the
+rule's reason; one that matches only some values, as a guard does for
 `git push ${X:---force}` or `echo --force | xargs git push`, leaves it to
 Claude, since only run time can tell. A command is allowed only when an allow
 rule matches every value and no guard matches any.
@@ -253,13 +253,13 @@ directory needs a `cd` allow rule and a target inside the working directories
 (the session's and `additionalDirectories`), as Claude itself requires; what
 runs there is judged as usual, relative paths against it. Paths are judged as
 written and with their symlinks resolved when the hook runs; a file replaced
-by a symlink after that is the race every allowed write already has. It leaves to Claude, by
-printing nothing, anything whose effect it cannot bound: zsh parameter flags
-(`${(e)x}`), indirection, arithmetic, `=cmd` and `~[dir]` expansion,
-`print -P` (prompt substitution runs `$(...)`), assignments outside a command,
-a loop, `read`, `printf -v` or `print -v` that sets an exported or zsh-special
-variable (`path`, `EDITOR`), builtins that change the shell (`eval`, `trap`,
-and `setopt` or `export` beyond the policy's shell options and
+by a symlink after that is the race every allowed write already has. It leaves
+to Claude, by printing nothing, anything whose effect it cannot bound: zsh
+parameter flags (`${(e)x}`), indirection, arithmetic, `=cmd` and `~[dir]`
+expansion, `print -P` (prompt substitution runs `$(...)`), assignments outside a
+command, a loop, `read`, `printf -v` or `print -v` that sets an exported or
+zsh-special variable (`path`, `EDITOR`), builtins that change the shell (`eval`,
+`trap`, and `setopt` or `export` beyond the policy's shell options and
 assignments), redirects to run-time paths, acting options (`find -exec`,
 `fd -x`), `cd` to a run-time directory, function definitions,
 dynamic program names, and control or Unicode blank characters.
@@ -287,10 +287,10 @@ prints each one's decision and, when it is not allowed, the first reason.
 
 The hook is a `Bash` `PreToolUse` command in `~/.codex/config.toml`, and the
 binary sits in `~/.codex/hooks/` beside a `shell-unwrap.json` that holds the
-deny rules. Codex keeps its native rules. Codex prefix rules match a literal argv
-prefix and hold no text rule, so the hook judges every command inside a call
-with the Claude hook's peel and matching, and denies it when any spelling of
-one is denied. It only denies: Codex rejects an `ask` from a `PreToolUse`
+deny rules. Codex keeps its native rules. Codex prefix rules match a literal
+argv prefix and hold no text rule, so the hook judges every command inside a
+call with the Claude hook's peel and matching, and denies it when any spelling
+of one is denied. It only denies: Codex rejects an `ask` from a `PreToolUse`
 hook, so asks stay native `prompt` prefix rules. It denies when it cannot read
 its rules or fails, so the guards fail closed, except when the approval policy
 is `never` (`permission_mode` `bypassPermissions`). Codex runs a hook only after
@@ -389,11 +389,11 @@ tests through the built binary. Every Claude decision case is one row of
 `test/decisions.tsv`, judged under `test/policy.json` both in process
 (`internal/unwrap/decisions_test.go`) and through the binary
 (`test/claude.test.ts`); add a row for each behaviour. A program's arguments are
-taught in `internal/unwrap/programs.yaml`, whose header lists the fields. The rest are the peel's golden tables
-(`test/spellings.json`, `test/transparent.json`, from `go test`), the Claude and
-Codex hooks' decisions, the OpenCode plugin's and the Pi extension's
-(`test/judge.test.ts`), and the zsh oracle, which needs `/bin/zsh`. The parser is mvdan/sh, pinned in
-`go.mod`. The plugin typechecks against OpenCode 2.2.6's `@opencode/schema`;
-`bunfig.toml` exempts it from the global minimum release age. The live
-OpenCode test lives in coding-agent-capabilities
-(`capabilities/targets/test_opencode_unwrap.py`).
+taught in `internal/unwrap/programs.yaml`, whose header lists the fields. The
+rest are the peel's golden tables (`test/spellings.json`,
+`test/transparent.json`, from `go test`), the Claude and Codex hooks' decisions,
+the OpenCode plugin's and the Pi extension's (`test/judge.test.ts`), and the zsh
+oracle, which needs `/bin/zsh`. The parser is mvdan/sh, pinned in `go.mod`. The
+plugin typechecks against OpenCode 2.2.6's `@opencode/schema`; `bunfig.toml`
+exempts it from the global minimum release age. The live OpenCode test lives in
+coding-agent-capabilities (`capabilities/targets/test_opencode_unwrap.py`).
