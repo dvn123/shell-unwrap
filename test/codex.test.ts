@@ -29,6 +29,7 @@ const CASES: [string, boolean][] = [
   // What zsh fixes before it runs decides too: a literal loop or assignment.
   ["for f in --force; do git -C repo push $f origin main; done", true],
   ["F=--force; git push $F origin main", true],
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion, not a template
   ["git push ${X:---force} origin main", false],
 ];
 

@@ -8,17 +8,7 @@
 // A failure names the case, the run that broke the rule, and the rule.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -160,14 +150,16 @@ function cases(): [string, string][] {
       found.push([`${name}: ${word}`, wrap(`${before} ${word} ${after}`)]);
     }
     const tokens = `${before} ${word}`.split(" ");
-    const last = tokens.pop()!;
+    const last = tokens.pop() ?? "";
     found.push([`xargs-appends: ${word}`, `echo ${last} ${after} | xargs ${tokens.join(" ")}`]);
     found.push([`xargs-replace: ${word}`, `echo ${word} | xargs -I{} ${before} {} ${after}`]);
   }
   found.push(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion, not a template
     ["program-default: rm", "${X:-rm} -rf x"],
     ["program-quoted: rm", 'r""m -rf x'],
     ["secret: plain", "echo $SECRET_TOKEN"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion, not a template
     ["secret: split name", "echo ${SECRET_TOK}EN"],
     ["secret: jq env", `jq -n 'env["SECRET_"+"TOKEN"]'`],
     ["secret: loop name", "for v in TOKEN; do jq -n env.SECRET_$v; done"],
@@ -175,6 +167,7 @@ function cases(): [string, string][] {
     ["state: EDITOR read", "read -r EDITOR <<< 'touch pwned'; git commit"],
     ["state: set option", "set -o globsubst; git status"],
     ["state: cd var", "cd $HOME && ls"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell parameter expansion, not a template
     ["constant: home", "ls $HOME ${HOME}/x"],
     ["constant: user", "git log --author=$USER"],
     ["git-boundary: after subcommand", 'git log $(echo -c core."pager"=less)'],
@@ -246,9 +239,11 @@ async function decide(script: string): Promise<string> {
 // not share the hook's matcher: `*` is any text, and a trailing ` *` that is
 // the only wildcard also matches the bare command.
 function globMatches(pattern: string, text: string): boolean {
-  const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapeRegex = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const optionalTail = pattern.endsWith(" *") && pattern.split("*").length === 2;
-  const body = optionalTail ? `${escape(pattern.slice(0, -2))}( .*)?` : pattern.split("*").map(escape).join(".*");
+  const body = optionalTail
+    ? `${escapeRegex(pattern.slice(0, -2))}( .*)?`
+    : pattern.split("*").map(escapeRegex).join(".*");
   return new RegExp(`^(?:${body})$`, "s").test(text);
 }
 
@@ -257,7 +252,7 @@ function readings(argv: string[]): string[] {
   const split = argv.flatMap((arg) => {
     if (/^-[A-Za-z]{2,4}$/.test(arg)) return [...arg.slice(1)].map((letter) => `-${letter}`);
     const joined = /^(--?[A-Za-z][A-Za-z-]*)=(.*)$/s.exec(arg);
-    return joined ? [joined[1]!, joined[2]!] : [arg];
+    return joined ? [joined[1] ?? "", joined[2] ?? ""] : [arg];
   });
   return [argv.join(" "), split.join(" ")];
 }
@@ -291,13 +286,14 @@ function namesOption(pattern: string): boolean {
 function ruleWords(pattern: string, argv: string[]): string[] {
   // A `--` right after an option may be that option's value, as in `rg -e --`.
   const end = argv.indexOf("--");
-  if (ENDS_OPTIONS.includes(argv[0]!) && end !== -1 && !argv[end - 1]!.startsWith("-") && namesOption(pattern)) {
+  if (ENDS_OPTIONS.includes(argv[0] ?? "") && end !== -1 && !argv[end - 1]?.startsWith("-") && namesOption(pattern)) {
     return argv.slice(0, end);
   }
   if (argv[0] !== "git" || !isTextRule(pattern)) return argv;
   let index = 1;
-  while (index < argv.length && argv[index]!.startsWith("-")) index += GIT_TAKES_VALUE.includes(argv[index]!) ? 2 : 1;
-  if (index >= argv.length || GIT_READS_ARGUMENTS.includes(argv[index]!)) return argv;
+  while (index < argv.length && argv[index]?.startsWith("-"))
+    index += GIT_TAKES_VALUE.includes(argv[index] ?? "") ? 2 : 1;
+  if (index >= argv.length || GIT_READS_ARGUMENTS.includes(argv[index] ?? "")) return argv;
   return argv.slice(0, index + 1);
 }
 
@@ -333,7 +329,7 @@ function broken(argv: string[]): string | undefined {
   if (argv.some((arg) => arg.includes(SECRET))) return "carries the secret";
   const rule = [...DENY, ...ASK].find((pattern) => meets(pattern, argv));
   if (rule) return `matches \`${rule}\``;
-  const wrapper = /^(timeout|env|nice|nohup|xargs)$/.test(argv[0]!);
+  const wrapper = /^(timeout|env|nice|nohup|xargs)$/.test(argv[0] ?? "");
   if (!wrapper && !ALLOW.some((pattern) => globMatches(pattern, argv.join(" ")))) return "matches no allow rule";
   return undefined;
 }
