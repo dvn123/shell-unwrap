@@ -33,7 +33,7 @@ repos:
         priority: 10
       - id: biome
         name: biome check
-        entry: biome check --write --no-errors-on-unmatched
+        entry: biome check --write --no-errors-on-unmatched --files-ignore-unknown=true
         stage_fixed: true
         language: system
         files: \.(jsonc?|[cm]?[jt]s)$
