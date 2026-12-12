@@ -8,7 +8,8 @@
     "./pi": "./src/pi.ts"
   },
   "scripts": {
-    "check": "tsc --noEmit && go vet ./... && go test ./... && bun run build && bun test",
+    "check": "bun run lint && go test ./... && bun run build && bun test",
+    "lint": "prek run --all-files --hook-stage manual --quiet || prek run --all-files --hook-stage manual",
     "test": "bun test",
     "build": "go build -trimpath -o dist/hook/shell-unwrap ./cmd/shell-unwrap && bun build src/opencode.ts --target bun --outfile dist/opencode/shell-unwrap.js && bun build src/pi.ts --target node --outfile dist/pi/index.js"
   },

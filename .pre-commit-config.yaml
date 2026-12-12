@@ -1,0 +1,76 @@
+# prek (pre-commit compatible). `prek install` once per clone; `bun run lint`
+# runs every hook over the tree.
+#
+# Formatters come first, then the checks read what they wrote. Hooks with the same
+# priority run at the same time: the formatters in one group each own different file
+# types, and the checks change nothing.
+#
+# Not formatted: dist/ (built), test/*.json and test/decisions.tsv (fixtures and
+# golden tables), lockfiles, and internal/unwrap/programs.yaml, whose hand-wrapped
+# flow lists yamlfmt would join into long lines.
+default_stages: [pre-commit, manual]
+exclude: ^(dist/|bun\.lock$|go\.sum$)
+
+repos:
+  - repo: builtin
+    hooks:
+      - id: trailing-whitespace
+        priority: 0
+        exclude: &fixtures ^test/.*\.(json|tsv)$
+      - id: end-of-file-fixer
+        priority: 1
+        exclude: *fixtures
+
+  - repo: local
+    hooks:
+      # Formatters.
+      - id: gofumpt
+        name: gofumpt
+        entry: gofumpt -w
+        stage_fixed: true
+        language: system
+        types: [go]
+        priority: 10
+      - id: biome
+        name: biome check
+        entry: biome check --write --no-errors-on-unmatched
+        stage_fixed: true
+        language: system
+        files: \.(jsonc?|[cm]?[jt]s)$
+        exclude: *fixtures
+        priority: 10
+      - id: taplo
+        name: taplo fmt
+        entry: taplo fmt
+        stage_fixed: true
+        language: system
+        files: \.toml$
+        priority: 10
+      - id: rumdl
+        name: rumdl check
+        entry: rumdl check --fix
+        stage_fixed: true
+        language: system
+        files: \.md$
+        priority: 10
+
+      # Checks.
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+        priority: 20
+      - id: tsc
+        name: tsc
+        entry: node_modules/.bin/tsc --noEmit
+        language: system
+        files: (\.ts$|^tsconfig\.json$|^package\.json$)
+        pass_filenames: false
+        priority: 20
+
+  - repo: builtin
+    hooks:
+      - id: check-merge-conflict
+        priority: 20
