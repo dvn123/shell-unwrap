@@ -120,7 +120,7 @@ func intersects(pattern, template string) bool {
 				// Any words, but none that starts with `-`. After a pattern `*`
 				// the word may already have started, so `-` stays possible.
 				startsWord := i == 0 || pattern[i-1] == ' '
-				ok = at(i, j+1) || (i < m && !(pattern[i] == '-' && startsWord) && at(i+1, j))
+				ok = at(i, j+1) || (i < m && (pattern[i] != '-' || !startsWord) && at(i+1, j))
 			case j < n && template[j] == SingleArg[0]:
 				ok = singleArgReach(pattern, i, j == 0 || template[j-1] == ' ', at, j)
 			case i < m && j < n:

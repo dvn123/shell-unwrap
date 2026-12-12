@@ -60,7 +60,7 @@ func (p Policy) permits(options []string, words []string, parsed *Parsed) bool {
 		if runTime(word) {
 			return false
 		}
-		if assignment.MatchString(word) && !(allowsAssignments && p.harmless(word)) {
+		if assignment.MatchString(word) && (!allowsAssignments || !p.harmless(word)) {
 			return false
 		}
 	}

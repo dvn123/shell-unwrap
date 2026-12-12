@@ -23,7 +23,7 @@ func readTable(t *testing.T, replacer *strings.Replacer) []Row {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	var rows []Row
 	scanner := bufio.NewScanner(file)
 	for line := 1; scanner.Scan(); line++ {
