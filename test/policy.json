@@ -195,7 +195,20 @@
       "py-spy": ["*"],
       "leaks": ["*"],
       "dotnet-trace": ["*"],
-      "dotnet-counters": ["*"]
+      "dotnet-counters": ["*"],
+      "hc": [
+        "--bg",
+        "--name",
+        "--cwd",
+        "--label",
+        "--keep",
+        "--rm",
+        "--no-notify",
+        "--outlive-parent",
+        "--no-parent",
+        "--timeout",
+        "--json"
+      ]
     },
     "assignments": [
       "GIT_EDITOR=true",

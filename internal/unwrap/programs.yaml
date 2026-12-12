@@ -131,6 +131,19 @@ dotnet-counters:
       runs: {after_end: true}
     collect: *dotnet-counters
 
+# herdr-core 0.1 `hc run` starts its operands as a program in a new terminal,
+# or a template by name with its task. --on starts it on another machine,
+# which no rule can judge; --parent hands it to another agent.
+hc:
+  subcommands:
+    run:
+      closed: true
+      values: [--name, --label, --parent, --timeout, --on]
+      options: {--cwd: directory}
+      flags: [--json, --no-parent, --no-notify, --outlive-parent, --rm, --keep, --bg, -h, --help]
+      declines: [--on, --parent]
+      runs: {}
+
 # memray 1.20's reports read a capture and write a report, nothing more.
 memray:
   subcommands:

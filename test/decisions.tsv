@@ -270,6 +270,15 @@ profiler	samply record -o .env rg x	deny	Edit(//**/.env)
 profiler	samply record -p 42	abstain	the option -p
 profiler	samply record --address 0.0.0.0 rg x	abstain	the option --address
 profiler	samply load profile.json.gz	abstain	no allow rule
+# hc run starts its operands in a new terminal, so they meet the rules.
+launcher	hc run --bg --name w1 --cwd {root} git status	allow	
+launcher	hc run --bg --label role=x rg x	allow	
+launcher	hc run --bg rm -rf y	deny	
+launcher	hc run --bg make	abstain	no allow rule
+launcher	hc run --bg --name $N git status	abstain	
+launcher	hc run --on vps git status	abstain	the option --on
+launcher	hc run --parent t3 git status	abstain	the option --parent
+launcher	hc ls	abstain	no allow rule
 profiler	py-spy record -o out.svg -- uv run pytest	allow	
 profiler	py-spy top --rate 50 -- git status	allow	
 profiler	py-spy record -- rm -rf y	deny	
