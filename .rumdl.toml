@@ -1,0 +1,4 @@
+# Prose wraps where its author broke it, and aligning table pipes would churn
+# every row of a table when one cell changes.
+[global]
+disable = ["MD013", "MD060"]
