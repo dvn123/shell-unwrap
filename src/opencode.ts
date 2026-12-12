@@ -117,7 +117,7 @@ const plugin: Plugin.Plugin = {
     const pending: ShellCall[] = [];
     const byCall = new Map<unknown, ShellCall>();
     const tool = (
-      ctx as { tool?: { hook: (name: string, fn: (event: Record<string, unknown>) => void) => Promise<void> } }
+      ctx as { tool?: { hook: (name: string, fn: (event: Record<string, unknown>) => void) => Promise<unknown> } }
     ).tool;
     if (tool?.hook) {
       await tool.hook("execute.before", (event) => {
