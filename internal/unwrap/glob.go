@@ -29,8 +29,8 @@ func Glob(glob string) *regexp.Regexp {
 		return cached.(*regexp.Regexp)
 	}
 	pattern := glob
-	if strings.HasSuffix(pattern, ":*") {
-		pattern = strings.TrimSuffix(pattern, ":*") + " *"
+	if head, ok := strings.CutSuffix(pattern, ":*"); ok {
+		pattern = head + " *"
 	}
 	var body string
 	if strings.HasSuffix(pattern, " *") && strings.Count(pattern, "*") == 1 {
@@ -54,8 +54,8 @@ func alternatives(rule string) []string {
 		return cached.([]string)
 	}
 	pattern := rule
-	if strings.HasSuffix(pattern, ":*") {
-		pattern = strings.TrimSuffix(pattern, ":*") + " *"
+	if head, ok := strings.CutSuffix(pattern, ":*"); ok {
+		pattern = head + " *"
 	}
 	if strings.ContainsAny(pattern, `'"\`) {
 		if words, ok := ShellWords(pattern); ok {

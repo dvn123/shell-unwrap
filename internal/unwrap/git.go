@@ -65,7 +65,7 @@ func gitDirectory(words []string, cwd string) (string, bool) {
 // `.git` is a gitfile or a git directory, or that is itself a git directory;
 // it passes over a `.git` directory that is not one.
 func bareRepository(dir string) string {
-	for current := real(dir); ; {
+	for current := realPath(dir); ; {
 		dotGit := filepath.Join(current, ".git")
 		if info, err := os.Stat(dotGit); err == nil && (!info.IsDir() || gitDirectoryShape(dotGit)) {
 			return ""

@@ -69,7 +69,7 @@ func TestDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	extra := filepath.Join(root, "extra")
-	if err := os.Mkdir(extra, 0o755); err != nil {
+	if err := os.Mkdir(extra, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	// The symlinks the table's redirect rows write through, and `escape/back`,
@@ -89,7 +89,7 @@ func TestDecisions(t *testing.T) {
 	// whose commondir names bare; and `dotgit`, whose empty `.git` directory
 	// git passes over. `bare/work` is a repository of its own.
 	for _, dir := range []string{"bare/objects", "bare/refs", "linked", "dotgit/.git", "dotgit/objects", "dotgit/refs", "bare/work/.git/objects", "bare/work/.git/refs"} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +101,7 @@ func TestDecisions(t *testing.T) {
 		"bare/work/.git/HEAD": "ref: refs/heads/main\n",
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -26,12 +26,12 @@ import (
 // GLOB_SUBST, IGNORE_BRACES, RC_QUOTES and ALL_EXPORT off; EQUALS, NOMATCH and
 // INTERACTIVE_COMMENTS on.
 
-// Decline leaves the decision to the host, saying why.
-type Decline struct{ Why string }
+// DeclineError leaves the decision to the host, saying why.
+type DeclineError struct{ Why string }
 
-func (d Decline) Error() string { return d.Why }
+func (d DeclineError) Error() string { return d.Why }
 
-func decline(format string, args ...any) { panic(Decline{fmt.Sprintf(format, args...)}) }
+func decline(format string, args ...any) { panic(DeclineError{fmt.Sprintf(format, args...)}) }
 
 // unmodelled are the shell constructs the analysis does not follow, each
 // named with how to write the command without it.
@@ -357,7 +357,8 @@ func (a *analysis) export(node *syntax.DeclClause) {
 	if node.Variant.Value != "export" || len(node.Args) == 0 {
 		decline("%s declaration", node.Variant.Value)
 	}
-	words := []ZshWord{{Text: "export"}}
+	words := make([]ZshWord, 0, 1+len(node.Args))
+	words = append(words, ZshWord{Text: "export"})
 	for _, assign := range node.Args {
 		if assign.Name == nil || assign.Naked || assign.Append || assign.Array != nil || assign.Index != nil || assign.Value == nil {
 			decline("export of a run-time or bare name")
@@ -497,6 +498,9 @@ type text struct {
 	literal, dynamic, splits, globs bool
 }
 
+// add appends s. A strings.Builder write never fails.
+func (t *text) add(s string) { _, _ = t.WriteString(s) }
+
 // maxBraceExpand caps how many words a literal brace list expands into.
 const maxBraceExpand = 16
 
@@ -595,16 +599,16 @@ func (a *analysis) part(part syntax.WordPart, first, quoted bool, out *text) {
 	switch part := part.(type) {
 	case *syntax.Lit:
 		if quoted {
-			out.WriteString(part.Value)
+			out.add(part.Value)
 		} else {
 			text := unquoted(part.Value, first)
-			out.WriteString(text)
+			out.add(text)
 			// Glob characters, EQUALS expansion, or `~user`.
 			out.globs = out.globs || strings.Contains(text, Wild)
 		}
 		out.literal = out.literal || part.Value != ""
 	case *syntax.SglQuoted:
-		out.WriteString(singleQuoted(part))
+		out.add(singleQuoted(part))
 		out.literal = true
 	case *syntax.DblQuoted:
 		if part.Dollar {
@@ -613,7 +617,7 @@ func (a *analysis) part(part syntax.WordPart, first, quoted bool, out *text) {
 		out.literal = true
 		for _, inner := range part.Parts {
 			if lit, ok := inner.(*syntax.Lit); ok {
-				out.WriteString(doubleQuoted(lit.Value))
+				out.add(doubleQuoted(lit.Value))
 			} else {
 				a.part(inner, false, true, out)
 			}
@@ -621,24 +625,24 @@ func (a *analysis) part(part syntax.WordPart, first, quoted bool, out *text) {
 	case *syntax.ParamExp:
 		if value, ok := a.bound[plainName(part)]; ok {
 			// Empty, it vanishes like any empty unquoted parameter.
-			out.WriteString(value)
+			out.add(value)
 			out.literal = out.literal || value != ""
 			out.dynamic = out.dynamic || value == ""
 			return
 		}
 		// $PWD is the directory the analysis follows; no command may assign it.
 		if plainName(part) == "PWD" && a.pwd != "" {
-			out.WriteString(a.pwd)
+			out.add(a.pwd)
 			out.literal = true
 			return
 		}
 		if value, ok := constant(part); ok {
-			out.WriteString(value)
+			out.add(value)
 			out.literal = true
 			return
 		}
 		a.parameter(part)
-		out.WriteString(Wild)
+		out.add(Wild)
 		out.dynamic = true
 		// zsh splits a plain parameter only under SH_WORD_SPLIT, off by
 		// default as this analysis assumes throughout; any other form may
@@ -649,21 +653,21 @@ func (a *analysis) part(part syntax.WordPart, first, quoted bool, out *text) {
 			decline("mksh substitution")
 		}
 		a.inside(func() { a.stmts(part.Stmts) })
-		out.WriteString(Wild)
+		out.add(Wild)
 		out.dynamic = true
 		out.splits = out.splits || !quoted
 	case *syntax.ProcSubst:
 		a.inside(func() { a.stmts(part.Stmts) })
-		out.WriteString(Wild)
+		out.add(Wild)
 		out.literal = true
 	case *syntax.ExtGlob:
-		out.WriteString(Wild)
+		out.add(Wild)
 		out.literal = true
 		out.globs = true
 	case *syntax.ArithmExp:
 		// A number, so never an empty word.
 		a.arithmetic(part.X)
-		out.WriteString(Wild)
+		out.add(Wild)
 		out.literal = true
 	default:
 		declineConstruct(part)
@@ -827,17 +831,17 @@ func StepsIn(script, dir string) (found []Step, err error) {
 	for _, char := range script {
 		for _, span := range unsafeRanges {
 			if char >= span[0] && char <= span[1] {
-				return nil, Decline{"control or Unicode blank characters"}
+				return nil, DeclineError{"control or Unicode blank characters"}
 			}
 		}
 	}
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangZsh)).Parse(strings.NewReader(script), "")
 	if err != nil {
-		return nil, Decline{"unparseable as zsh"}
+		return nil, DeclineError{"unparseable as zsh"}
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			declined, ok := recovered.(Decline)
+			declined, ok := recovered.(DeclineError)
 			if !ok {
 				panic(recovered)
 			}

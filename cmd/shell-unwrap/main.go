@@ -16,6 +16,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -164,11 +165,11 @@ func codex() error {
 func codexPermission() error {
 	var event hookEvent
 	if err := readEvent(&event); err != nil || event.ToolName != "Bash" || event.ToolInput.Command == nil {
-		return nil
+		return nil //nolint:nilerr // a failure prints nothing, so Codex asks as usual
 	}
 	rules, err := besideRules()
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a failure prints nothing, so Codex asks as usual
 	}
 	decision := rules.Whole(*event.ToolInput.Command, workingDirectory(event.Cwd))
 	behavior := map[string]any{"behavior": decision.Decision}
@@ -324,7 +325,7 @@ func spellings() error {
 // order: allow, ask, or deny, or null to leave the command to the host.
 func decide() error {
 	if len(os.Args) < 4 {
-		return fmt.Errorf("usage: shell-unwrap decide claude|codex SETTINGS < items")
+		return errors.New("usage: shell-unwrap decide claude|codex SETTINGS < items")
 	}
 	host, settings := os.Args[2], os.Args[3]
 	rules, err := unwrap.LoadRules(settings, filepath.Join(filepath.Dir(settings), rulesFile))
@@ -362,7 +363,7 @@ func decide() error {
 // and prints the decision and, for a command not allowed, why.
 func why() error {
 	if len(os.Args) < 4 {
-		return fmt.Errorf("usage: shell-unwrap why SETTINGS CWD < commands")
+		return errors.New("usage: shell-unwrap why SETTINGS CWD < commands")
 	}
 	rules, err := unwrap.LoadRules(os.Args[2], filepath.Join(filepath.Dir(os.Args[2]), rulesFile))
 	if err != nil {

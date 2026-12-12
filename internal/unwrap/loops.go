@@ -35,7 +35,7 @@ func (a *analysis) moves(words []ZshWord) {
 		moved = filepath.Join(known, target.Text)
 	}
 	if info, err := os.Stat(moved); moved != "" && err == nil && info.IsDir() {
-		a.dir, a.pwd = real(moved), moved
+		a.dir, a.pwd = realPath(moved), moved
 	}
 }
 

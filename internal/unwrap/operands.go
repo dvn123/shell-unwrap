@@ -276,7 +276,7 @@ func ruleForOtherHead(pattern, prefix, head string) bool {
 // predicate compiles (`git*core.pager*`, `git -* config*alias.*`), rather
 // than whole words (`git -* push * --force *`).
 func textRule(pattern string) bool {
-	for _, token := range strings.Fields(pattern) {
+	for token := range strings.FieldsSeq(pattern) {
 		if token != "*" && token != "-*" && strings.Contains(token, "*") {
 			return true
 		}

@@ -35,7 +35,7 @@ func shapes(list []ZshWord) ([][]string, bool) {
 		return nil, false
 	}
 	var found [][]string
-	for mask := 0; mask < 1<<len(vanishing); mask++ {
+	for mask := range 1 << len(vanishing) {
 		var values []string
 		for i, word := range list {
 			bit := slices.Index(vanishing, i)
@@ -165,7 +165,7 @@ func (r Rules) mayMeet(guards []string, read func([]string) ([]string, string)) 
 func (r Rules) judge(command, guards []string) (result verdict) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			declined, ok := recovered.(Decline)
+			declined, ok := recovered.(DeclineError)
 			if !ok {
 				panic(recovered)
 			}

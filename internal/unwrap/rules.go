@@ -109,8 +109,9 @@ func (rule CommandRule) spellings() []CommandRule {
 
 // patterns are the globs each spelling of a rule stands for behind prefix.
 func (rule CommandRule) patterns(options []string, prefix string) []string {
-	var found []string
-	for _, spelling := range rule.spellings() {
+	spellings := rule.spellings()
+	found := make([]string, 0, len(spellings))
+	for _, spelling := range spellings {
 		found = append(found, spelling.globs(options, prefix)...)
 	}
 	return found
@@ -209,7 +210,7 @@ func guards(rules []CommandRule, policy Policy) bucket {
 func BuildRules(permissions Permissions, commands Commands, policy Policy) Rules {
 	directories := make([]string, 0, len(permissions.AdditionalDirectories))
 	for _, directory := range permissions.AdditionalDirectories {
-		directories = append(directories, real(directory))
+		directories = append(directories, realPath(directory))
 	}
 	allow := bucket{}
 	if commands.Unmatched == "allow" {
@@ -316,8 +317,9 @@ func Denial(command, reason string) string {
 
 // spelled is each spelling of a command's words as the text a rule reads.
 func spelled(words []string) []string {
-	var texts []string
-	for _, spelling := range append([][]string{words}, Spellings(words)...) {
+	spellings := append([][]string{words}, Spellings(words)...)
+	texts := make([]string, 0, len(spellings))
+	for _, spelling := range spellings {
 		texts = append(texts, strings.Join(spelling, " "))
 	}
 	return texts
@@ -385,7 +387,7 @@ func (r Rules) Asked(words []string) string {
 }
 
 // real is a path with `~` expanded and symlinks resolved as far as it exists.
-func real(path string) string {
+func realPath(path string) string {
 	home, _ := os.UserHomeDir()
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		path = home + path[1:]

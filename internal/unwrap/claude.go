@@ -175,7 +175,7 @@ func (r Rules) cd(step Step, cwd string) verdict {
 		path = filepath.Join(step.Pwd, path)
 	}
 	// A directory counts when a file in it may be read without asking.
-	if !r.pathAllowed("Read", filepath.Join(real(path), "file"), cwd) {
+	if !r.pathAllowed("Read", filepath.Join(realPath(path), "file"), cwd) {
 		return undecided("cd outside the working directories")
 	}
 	// cd is a builtin that changes the shell, which Judge declines, so its own
@@ -231,7 +231,7 @@ func (r Rules) AntigravityDecision(script, cwd string) Decision {
 // which an "always allow" grant still passes.
 func (r Rules) AntigravityFile(path string, write bool, cwd string) Decision {
 	if path == "~" || strings.HasPrefix(path, "~/") {
-		path = real(path)
+		path = realPath(path)
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cwd, path)

@@ -83,7 +83,7 @@ func (rule PathRule) pattern(settingsDir, cwd string, loose, resolved bool) *reg
 	}
 	anchor := filepath.Join(append([]string{base}, parts[:literal]...)...)
 	if resolved {
-		anchor = real(anchor)
+		anchor = realPath(anchor)
 	}
 	rest := strings.Join(parts[literal:], "/")
 	body := regexp.QuoteMeta(anchor)
@@ -96,7 +96,7 @@ func (rule PathRule) pattern(settingsDir, cwd string, loose, resolved bool) *reg
 	if !strings.Contains(glob, "/") {
 		// A name alone matches at any depth below its anchor.
 		if resolved {
-			base = real(base)
+			base = realPath(base)
 		}
 		body = regexp.QuoteMeta(strings.TrimSuffix(base, "/")) + "/(?:.*/)?" + globBody(glob)
 	}
@@ -110,7 +110,7 @@ func (rule PathRule) pattern(settingsDir, cwd string, loose, resolved bool) *reg
 // working directory to be read. what names the access in a message, as
 // "the redirect to".
 func (r Rules) fileVerdict(access Access, path, cwd, what string) verdict {
-	paths := []string{filepath.Clean(path), real(path)}
+	paths := []string{filepath.Clean(path), realPath(path)}
 	var tools []string
 	if access.Read {
 		tools = append(tools, "Read")
@@ -161,7 +161,7 @@ func (r Rules) pathDeny(access Access, dir, cwd, what string) verdict {
 	}
 	paths := []string{filepath.Clean(path)}
 	if !runTime(path) {
-		paths = append(paths, real(path))
+		paths = append(paths, realPath(path))
 	}
 	var tools []string
 	if access.Read {
@@ -192,7 +192,7 @@ func (r Rules) pathDeny(access Access, dir, cwd, what string) verdict {
 // glob directories (`/var/folders/*/*/T`) reach Claude only as Edit rules,
 // since `additionalDirectories` takes literal paths.
 func (r Rules) pathAllowed(tool, path, cwd string) bool {
-	if tool == "Read" && (inside(path, append([]string{real(cwd)}, r.Directories...)) || r.pathAllowed("Edit", path, cwd)) {
+	if tool == "Read" && (inside(path, append([]string{realPath(cwd)}, r.Directories...)) || r.pathAllowed("Edit", path, cwd)) {
 		return true
 	}
 	for _, rule := range r.Paths {
