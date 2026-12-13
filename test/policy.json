@@ -12,6 +12,14 @@
         "subcommand": ["status"]
       },
       {
+        "command": "hc",
+        "subcommand": ["rm"]
+      },
+      {
+        "command": "hc",
+        "subcommand": ["send"]
+      },
+      {
         "command": "git",
         "subcommand": ["diff"]
       },

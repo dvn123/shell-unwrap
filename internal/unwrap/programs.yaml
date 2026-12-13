@@ -133,7 +133,9 @@ dotnet-counters:
 
 # herdr-core 0.1 `hc run` starts its operands as a program in a new terminal,
 # or a template by name with its task. --on starts it on another machine,
-# which no rule can judge; --parent hands it to another agent.
+# which no rule can judge; --parent hands it to another agent. `hc exec` runs
+# its operands as given, without a terminal; --env sets variables on top of the
+# core's environment, which can change what the program runs.
 hc:
   subcommands:
     run:
@@ -142,6 +144,13 @@ hc:
       options: {--cwd: directory}
       flags: [--json, --no-parent, --no-notify, --outlive-parent, --rm, --keep, --bg, -h, --help]
       declines: [--on, --parent]
+      runs: {}
+    exec:
+      closed: true
+      values: [--timeout, --on, --env]
+      options: {--cwd: directory}
+      flags: [--json, -i, --stdin, -h, --help]
+      declines: [--on, --env]
       runs: {}
 
 # memray 1.20's reports read a capture and write a report, nothing more.

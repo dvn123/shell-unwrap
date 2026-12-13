@@ -279,6 +279,14 @@ launcher	hc run --bg --name $N git status	abstain
 launcher	hc run --on vps git status	abstain	the option --on
 launcher	hc run --parent t3 git status	abstain	the option --parent
 launcher	hc ls	abstain	no allow rule
+# Its other subcommands launch nothing, so words after them are no command.
+launcher	hc rm t7	allow	
+launcher	hc send t9 'please rm the build dir'	allow	
+# hc exec runs its operands as given, without a terminal.
+launcher	hc exec --cwd {root} git status	allow	
+launcher	hc exec rm -rf y	deny	
+launcher	hc exec --env K=V git status	abstain	the option --env
+launcher	hc exec --on vps git status	abstain	the option --on
 profiler	py-spy record -o out.svg -- uv run pytest	allow	
 profiler	py-spy top --rate 50 -- git status	allow	
 profiler	py-spy record -- rm -rf y	deny	
