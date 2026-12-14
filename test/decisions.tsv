@@ -202,6 +202,10 @@ operands	fd -e py | xargs rg -e --	abstain	may match
 operands	fd -e py | xargs rg -l x	deny	after `--`
 constant	ls $TMPDIR	allow	
 constant	TMPDIR=/etc; ls	abstain	assignment to exported TMPDIR
+constant	rg -n x $HC_TERMINAL_ID	allow	
+constant	rg -n x $HERDR_PANE_ID	allow	
+constant	HC_TERMINAL_ID=--pre; rg -n x $HC_TERMINAL_ID	abstain	assignment to exported HC_TERMINAL_ID
+constant	export HC_TERMINAL_ID=--pre; rg -n x $HC_TERMINAL_ID	abstain	HC_TERMINAL_ID
 # A redirect reads or writes a file, judged by the Read and Edit rules: a
 # write needs an Edit allow, a read an allow or a working directory, and a
 # matching deny or ask decides the command.

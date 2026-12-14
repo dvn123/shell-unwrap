@@ -85,6 +85,9 @@ func TestDecisions(t *testing.T) {
 	}
 	// Where `mktemp` with no template puts its file.
 	t.Setenv("TMPDIR", extra)
+	// The herdr-core terminal the agent runs in.
+	t.Setenv("HC_TERMINAL_ID", "t9")
+	t.Setenv("HERDR_PANE_ID", "w1:p2")
 	// Directories git would take for a bare repository: `bare`; `linked`,
 	// whose commondir names bare; and `dotgit`, whose empty `.git` directory
 	// git passes over. `bare/work` is a repository of its own.

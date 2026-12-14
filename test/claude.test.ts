@@ -76,7 +76,7 @@ async function hook(tool: string, command: string, mode = "default") {
     stdout: "pipe",
     stderr: "pipe",
     // Where `mktemp` with no template puts its file, as in decisions_test.go.
-    env: { ...process.env, TMPDIR: join(root, "extra") },
+    env: { ...process.env, TMPDIR: join(root, "extra"), HC_TERMINAL_ID: "t9", HERDR_PANE_ID: "w1:p2" },
   });
   const output = await new Response(run.stdout).text();
   expect(await run.exited).toBe(0);
