@@ -23,10 +23,10 @@ type Decision struct {
 	Advice bool `json:"-"`
 }
 
-// Verdict is the zsh analysis's conclusion for script: a certain deny for any
+// scriptVerdict is the zsh analysis's conclusion for script: a certain deny for any
 // command or file, else a certain ask, else allowed when every step is, else
 // undecided with the first reason.
-func (r Rules) Verdict(script, cwd string) verdict {
+func (r Rules) scriptVerdict(script, cwd string) verdict {
 	return r.verdictFrom(script, cwd, cwd)
 }
 
@@ -67,7 +67,7 @@ func (r Rules) verdictFrom(script, cwd, dir string) verdict {
 		default:
 			step.Words = asTest(step.Words)
 			words := rawTexts(step.Words)
-			result = r.Judge(step.Words)
+			result = r.judgeWords(step.Words)
 			if result.decision == "" {
 				result.message = fmt.Sprintf("`%s`: %s", shown(words), result.message)
 			}
@@ -189,7 +189,7 @@ func (r Rules) cd(step Step, cwd string) verdict {
 
 // Why is the reason script is not decided by the zsh analysis, or "".
 func (r Rules) Why(script, cwd string) string {
-	if result := r.Verdict(script, cwd); result.decision == "" || result.decision == "restructure" {
+	if result := r.scriptVerdict(script, cwd); result.decision == "" || result.decision == "restructure" {
 		return result.message
 	}
 	return ""
@@ -298,7 +298,7 @@ func (r Rules) decide(script, cwd string) (*Decision, string) {
 			return &Decision{Decision: "ask", Reason: "shell-unwrap: `" + spelling + "` needs approval"}, ""
 		}
 	}
-	result := r.Verdict(script, cwd)
+	result := r.scriptVerdict(script, cwd)
 	switch result.decision {
 	case "":
 		return nil, result.message

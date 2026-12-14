@@ -20,7 +20,7 @@ func (r Rules) CodexDenial(script, cwd string) string {
 			return message
 		}
 	}
-	if result := r.Verdict(script, cwd); result.decision == "deny" {
+	if result := r.scriptVerdict(script, cwd); result.decision == "deny" {
 		return result.message
 	}
 	return ""

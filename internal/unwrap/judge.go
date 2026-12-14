@@ -276,11 +276,11 @@ func insideWords(list []ZshWord) []ZshWord {
 	return out
 }
 
-// Judge is the verdict for one command's words over every shape zsh may run
+// judgeWords is the verdict for one command's words over every shape zsh may run
 // them in. It is allowed when every shape is; when every shape meets a guard
 // for certain it is denied if any shape is, else asked; any other mix depends
 // on run-time values and stays undecided.
-func (r Rules) Judge(list []ZshWord) verdict {
+func (r Rules) judgeWords(list []ZshWord) verdict {
 	found, ok := shapes(list)
 	if !ok {
 		return undecided("too many words zsh may drop")
